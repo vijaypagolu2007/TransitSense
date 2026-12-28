@@ -1,6 +1,6 @@
 # TransitSense Hyderabad 1.0.0 source review
 
-**v1.0.0 source-only candidate for private review, 28 December 2026.** TransitSense is a local, single-user prototype. This review covers the source folder only. It establishes neither live arrival accuracy nor readiness for public hosting.
+**v1.0.0 source-only release, 28 December 2026.** TransitSense is a local, single-user prototype. This review covers the source folder only. It establishes neither live arrival accuracy nor readiness for public hosting.
 
 ## Source inventory
 
@@ -54,7 +54,7 @@ These are targeted reruns. The earlier full-suite results below describe their r
 
 ## Earlier verification results
 
-**READY FOR PRIVATE REVIEW** for the source copy only. The checks ran on Windows with Python 3.14.6, SQLite, Node.js 24.14.1, Playwright 1.63.0 and installed Chrome 159. No actual transit, online tile or model service was queried. No personal memory database, credentials, real transit index or provider recording was used. A bundled OSM derivative provided real geographic context.
+**SOURCE-ONLY VERIFICATION PASSED.** The checks ran on Windows with Python 3.14.6, SQLite, Node.js 24.14.1, Playwright 1.63.0 and installed Chrome 159. No actual transit, online tile or model service was queried. No personal memory database, credentials, real transit index or provider recording was used. A bundled OSM derivative provided real geographic context.
 
 | Check | Observed result |
 | --- | --- |
