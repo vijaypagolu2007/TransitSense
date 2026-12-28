@@ -1,6 +1,6 @@
 # TransitSense Hyderabad 1.0.0 source review
 
-**Private source candidate, 28 December 2026.** This is the first public version number. The application runs locally. This review covers the source folder only. It establishes neither live arrival accuracy nor readiness for public hosting.
+**v1.0.0 source-only candidate for private review, 28 December 2026.** TransitSense is a local, single-user prototype. This review covers the source folder only. It establishes neither live arrival accuracy nor readiness for public hosting.
 
 ## Source inventory
 
@@ -8,9 +8,13 @@
 
 The staging copy began with 321 files. The review removed 41 and retained 280 original paths, including revisions. The interchange audit covered 286 files. Adding `LICENSE` brings the final candidate to **287 files** with 14 at the root, including the fictional configuration example. There are 74 scripts and helpers, 138 test files and helpers, 48 application modules, five first-party web assets and eight third-party or provenance files. Added files are `LICENSE`, `.gitattributes`, `TREE.txt`, `RELEASE.md`, `interchanges.example.json`, `scripts/fixture_checks.py` and `tests/link_fixtures.py`.
 
-## Licence scope
+## Development and licence scope
 
-The [MIT licence](LICENSE) applies to Vijay Pagolu’s original TransitSense application code and its accompanying original documentation. Copyright (c) 2026 Vijay Pagolu. Third-party code, external assets, map databases, transit data and service content retain their separate terms. Preserve the [third-party notices](THIRD_PARTY_NOTICES.md), MapLibre notices and ODbL attribution independently.
+Vijay Pagolu developed TransitSense with ChatGPT and Codex assistance. The offline review of commit `1076fae` identified no specific incompatible third-party code. The checkout lacks earlier development history, so the review cannot establish authorship or permissions for every contribution.
+
+The earlier inline icons had no documented source. All 16 application SVGs in `transitsense/web/index.html` were redrawn from simple geometric shapes for this candidate. No external icon paths were used for the replacements. MapLibre graphics remain part of the separate vendor distribution.
+
+The [MIT licence](LICENSE) covers only original TransitSense code by Vijay Pagolu. Copyright (c) 2026 Vijay Pagolu. Third-party code, external assets, map databases, transit data and service content retain their separate terms. Preserve the [third-party notices](THIRD_PARTY_NOTICES.md), MapLibre notices and ODbL attribution independently.
 
 ## Reproduce the offline review
 
@@ -42,7 +46,13 @@ python -B scripts\verify_v160_auto_watch_browser.py --channel chrome --output br
 python -B scripts\verify_v180_keyboard_browser.py --channel chrome --output browser-qa\keyboard
 ```
 
-## Measured scope
+## Icon and provenance review
+
+The source-only revision based on `1076fae` passed 54 targeted tests (12 release audit, 3 basemap, 15 UI and 24 web server), with zero failures, errors or skips. The local UI harness passed 17 integration groups. Chrome passed four map layouts, missing-map fallback, three keyboard layouts, point planning, the assistant and three automatic-watch layouts using synthetic transit fixtures. All 16 SVGs retain their original accessibility attributes and control markup. The 287-file inventory is unchanged. Only the basemap README checksum changed among the eight pinned files.
+
+These are targeted reruns. The earlier full-suite results below describe their respective revisions.
+
+## Earlier verification results
 
 **READY FOR PRIVATE REVIEW** for the source copy only. The checks ran on Windows with Python 3.14.6, SQLite, Node.js 24.14.1, Playwright 1.63.0 and installed Chrome 159. No actual transit, online tile or model service was queried. No personal memory database, credentials, real transit index or provider recording was used. A bundled OSM derivative provided real geographic context.
 

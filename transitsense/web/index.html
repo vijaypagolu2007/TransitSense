@@ -21,21 +21,21 @@
     <p id="map-keyboard-help" class="sr-only">Arrow keys pan, plus and minus zoom. Enter selects the map center while choosing a point. The journey and bus observations also have text details.</p>
     <div class="floating-toolbar">
       <button type="button" id="live-opt-in" disabled aria-pressed="false" class="map-control" aria-label="Live buses" aria-describedby="live-state" title="Live buses: Off">
-        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 12v8m-4.2-4.2a6 6 0 1 1 8.4 0M5 19a10 10 0 1 1 14 0"/><circle cx="12" cy="10" r="1.5"/></svg><span class="sr-only" id="live-state">Off</span>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="9" r="2"/><path d="M12 11V21 M7 5Q3 9 7 13 M17 5Q21 9 17 13 M4 2Q-2 9 4 16 M20 2Q26 9 20 16"/></svg><span class="sr-only" id="live-state">Off</span>
       </button>
     </div>
     <div class="map-actions" aria-label="Map controls">
       <div class="zoom-group"><button type="button" id="zoom-in" aria-label="Zoom in">+</button><button type="button" id="zoom-out" aria-label="Zoom out">−</button></div>
-      <button type="button" id="map-reset" class="map-icon" aria-label="Fit journey or Hyderabad map" title="Fit journey or Hyderabad map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/><circle cx="12" cy="12" r="3"/></svg></button>
+      <button type="button" id="map-reset" class="map-icon" aria-label="Fit journey or Hyderabad map" title="Fit journey or Hyderabad map"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 2V7 M12 17V22 M2 12H7 M17 12H22"/></svg></button>
     </div>
-    <button id="settings-live" class="icon-button settings-button" type="button" aria-label="App settings" title="App settings" aria-haspopup="dialog" aria-controls="settings-dialog"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 3-.5 2.6-2.1 1.2-2.5-.9-2 3.4 2 1.8v2.4l-2 1.8 2 3.4 2.5-.9 2.1 1.2.5 2.6h4l.5-2.6 2.1-1.2 2.5.9 2-3.4-2-1.8v-2.4l2-1.8-2-3.4-2.5.9-2.1-1.2L13 3z" transform="translate(1 0)"/><circle cx="12" cy="12" r="3"/></svg></button>
+    <button id="settings-live" class="icon-button settings-button" type="button" aria-label="App settings" title="App settings" aria-haspopup="dialog" aria-controls="settings-dialog"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6H6 M10 6H21 M3 12H14 M18 12H21 M3 18H8 M12 18H21"/><circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></svg></button>
     <article id="search-panel" class="floating-panel search-panel">
       <div class="brand-row">
         <a href="#search-title" class="brand" aria-label="TransitSense Hyderabad">
-          <span class="brand-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="16" rx="4"/><path d="M5 11h14M8 19v2m8-2v2"/><circle cx="8.5" cy="15.5" r=".8"/><circle cx="15.5" cy="15.5" r=".8"/></svg></span>
+          <span class="brand-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="2.5" width="16" height="16" rx="3"/><rect x="7" y="6" width="10" height="5" rx="1"/><path d="M7 15H9 M15 15H17 M7 19V21 M17 19V21"/></svg></span>
           <span>TransitSense<small>Hyderabad, India</small></span>
         </a>
-        <div class="heading-actions"><button id="toggle-search" type="button" class="icon-button" aria-label="Collapse route search" aria-controls="search-body" aria-expanded="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button></div>
+        <div class="heading-actions"><button id="toggle-search" type="button" class="icon-button" aria-label="Collapse route search" aria-controls="search-body" aria-expanded="true"><svg aria-hidden="true" viewBox="0 0 24 24"><polyline points="5,9 12,15.5 19,9"/></svg></button></div>
       </div>
       <div id="search-body" class="search-body">
         <h1 id="search-title" class="sr-only" tabindex="-1">Plan your journey</h1>
@@ -44,20 +44,20 @@
             <label for="commute-mode" class="sr-only">Transport mode</label>
             <select id="commute-mode" class="mode-select"><option value="bus">Bus</option><option value="metro">Metro</option><option value="multimodal">Bus + Metro</option><option value="auto_point_bus">Bus + Walk (auto)</option></select>
             <label for="search-kind" class="sr-only">Search type</label><select id="search-kind" class="search-kind"><option value="stops">Stops</option><option value="places">Places</option></select><span id="index-indicator" class="mode-indicator">Checking local schedules…</span>
-            <button type="button" id="refresh-state" class="icon-button" aria-label="Refresh local indexes" title="Refresh local indexes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-2 8M20 4v6h-6"/></svg></button>
+            <button type="button" id="refresh-state" class="icon-button" aria-label="Refresh local indexes" title="Refresh local indexes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 9C16 1 4 3 4 12C4 21 16 23 20 15"/><polyline points="13,9 20,10 20,3"/></svg></button>
           </div>
           <div class="route-inputs">
             <div class="route-field">
               <span class="route-point origin" aria-hidden="true"></span>
               <label for="origin-query">From</label>
               <input id="origin-query" placeholder="Search stop or station" autocomplete="off" maxlength="100">
-              <button type="button" id="search-origin" class="icon-button" aria-label="Search origin stops" title="Search origin stops"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg></button>
+              <button type="button" id="search-origin" class="icon-button" aria-label="Search origin stops" title="Search origin stops"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.8"/><line x1="15" y1="15" x2="21" y2="21"/></svg></button>
             </div>
             <div class="route-field">
               <span class="route-point destination" aria-hidden="true"></span>
               <label for="destination-query">To</label>
               <input id="destination-query" placeholder="Search stop or station" autocomplete="off" maxlength="100">
-              <button type="button" id="search-destination" class="icon-button" aria-label="Search destination stops" title="Search destination stops"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg></button>
+              <button type="button" id="search-destination" class="icon-button" aria-label="Search destination stops" title="Search destination stops"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.8"/><line x1="15" y1="15" x2="21" y2="21"/></svg></button>
             </div>
           </div>
           <p id="multimodal-note" class="small muted" hidden>Choose named places or map pins. Find mapped access can suggest a nearby point; walking and entrances are unverified.</p><div id="selection-summary" class="selection-summary" aria-live="polite"></div><div id="access-actions" class="button-row mapped-access-actions" hidden><button id="access-origin" class="secondary" type="button" aria-label="Find mapped access points for From landmark" hidden>Find mapped access · From</button><button id="access-destination" class="secondary" type="button" aria-label="Find mapped access points for To landmark" hidden>Find mapped access · To</button></div>
@@ -109,7 +109,7 @@
     </div>
     <div class="map-legend floating-panel" aria-label="Map legend"><span><i class="legend-line legend-shape"></i> GTFS route shape</span><span>Indexed stop markers</span><span><i class="legend-live"></i> Selected route</span></div>
     <section id="journey-sheet" class="floating-panel journey-sheet" aria-labelledby="journey-title" data-expanded="false">
-      <div class="sheet-head"><span class="sheet-handle" aria-hidden="true"></span><h2 id="journey-title">Plan your trip</h2><button id="expand-sheet" type="button" class="icon-button" aria-controls="sheet-detail" aria-expanded="false" aria-label="Expand journey details"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg></button></div>
+      <div class="sheet-head"><span class="sheet-handle" aria-hidden="true"></span><h2 id="journey-title">Plan your trip</h2><button id="expand-sheet" type="button" class="icon-button" aria-controls="sheet-detail" aria-expanded="false" aria-label="Expand journey details"><svg aria-hidden="true" viewBox="0 0 24 24"><polyline points="5,15 12,8.5 19,15"/></svg></button></div>
       <div class="sheet-summary" tabindex="0" role="region" aria-label="Journey status and estimate">
         <p id="journey-caption">Pick two indexed stops to compare a schedule with available community evidence.</p>
         <div id="journey-summary" aria-live="polite"></div>
@@ -129,7 +129,7 @@
     </section>
   </section>
   <section id="saved-panel" class="secondary-page" hidden aria-labelledby="saved-title">
-    <div class="page-heading"><div><p class="eyebrow">Your local preferences</p><h1 id="saved-title" tabindex="-1">Saved trips</h1></div><div class="heading-actions"><button id="back-to-map" class="secondary" type="button">Map</button><button id="settings-saved" class="icon-button settings-button" type="button" aria-label="App settings" title="App settings" aria-haspopup="dialog" aria-controls="settings-dialog"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 3-.5 2.6-2.1 1.2-2.5-.9-2 3.4 2 1.8v2.4l-2 1.8 2 3.4 2.5-.9 2.1 1.2.5 2.6h4l.5-2.6 2.1-1.2 2.5.9 2-3.4-2-1.8v-2.4l2-1.8-2-3.4-2.5.9-2.1-1.2L13 3z" transform="translate(1 0)"/><circle cx="12" cy="12" r="3"/></svg></button></div></div>
+    <div class="page-heading"><div><p class="eyebrow">Your local preferences</p><h1 id="saved-title" tabindex="-1">Saved trips</h1></div><div class="heading-actions"><button id="back-to-map" class="secondary" type="button">Map</button><button id="settings-saved" class="icon-button settings-button" type="button" aria-label="App settings" title="App settings" aria-haspopup="dialog" aria-controls="settings-dialog"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6H6 M10 6H21 M3 12H14 M18 12H21 M3 18H8 M12 18H21"/><circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></svg></button></div></div>
     <p class="page-note">Only trips you explicitly save are stored. No commute, search or raw GPS is stored automatically.</p>
     <div class="secondary-layout">
       <section class="surface"><h2>Saved commutes</h2><label for="commute-select">Choose a saved trip</label><select id="commute-select"><option value="">No saved trips</option></select><div id="commute-summary" class="empty">Save a route to start.</div><div class="button-row"><button id="open-commute" type="button" class="primary">Plan this trip</button><button id="forget-button" class="secondary danger" type="button">Forget</button></div>
@@ -146,7 +146,7 @@
     </div>
   </section>
   <section id="agent-panel" class="secondary-page" hidden aria-labelledby="agent-title">
-    <div class="page-heading"><div><p class="eyebrow">Evidence, not guesses</p><h1 id="agent-title" tabindex="-1">Commute assistant</h1></div><button id="settings-agent" class="icon-button settings-button" type="button" aria-label="App settings" title="App settings" aria-haspopup="dialog" aria-controls="settings-dialog"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 3-.5 2.6-2.1 1.2-2.5-.9-2 3.4 2 1.8v2.4l-2 1.8 2 3.4 2.5-.9 2.1 1.2.5 2.6h4l.5-2.6 2.1-1.2 2.5.9 2-3.4-2-1.8v-2.4l2-1.8-2-3.4-2.5.9-2.1-1.2L13 3z" transform="translate(1 0)"/><circle cx="12" cy="12" r="3"/></svg></button></div>
+    <div class="page-heading"><div><p class="eyebrow">Evidence, not guesses</p><h1 id="agent-title" tabindex="-1">Commute assistant</h1></div><button id="settings-agent" class="icon-button settings-button" type="button" aria-label="App settings" title="App settings" aria-haspopup="dialog" aria-controls="settings-dialog"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6H6 M10 6H21 M3 12H14 M18 12H21 M3 18H8 M12 18H21"/><circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></svg></button></div>
     <div class="secondary-layout commute-assistant-layout">
       <section class="surface commute-assistant-primary" aria-labelledby="auto-agent-title">
         <div class="assistant-heading"><h2 id="auto-agent-title">Saved auto commute</h2><span class="chip">Read only</span></div>
@@ -154,7 +154,7 @@
         <label for="auto-agent-profile">Commute</label>
         <div class="assistant-profile-row">
           <select id="auto-agent-profile" disabled><option value="">Choose a saved auto commute</option></select>
-          <button id="auto-agent-refresh" type="button" class="secondary icon-button" aria-label="Refresh saved auto commutes" title="Refresh saved auto commutes"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M4.6 8a8 8 0 0 1 13.1-2.7L20 8M4 16l2.3 2.7A8 8 0 0 0 19.4 16"/></svg></button>
+          <button id="auto-agent-refresh" type="button" class="secondary icon-button" aria-label="Refresh saved auto commutes" title="Refresh saved auto commutes"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M19 9C16 1 4 3 4 12C4 21 16 23 20 15"/><polyline points="13,9 20,10 20,3"/></svg></button>
         </div>
         <div id="auto-agent-profile-summary" class="small muted assistant-profile-summary" aria-live="polite">Choose a saved auto commute.</div>
         <button type="button" id="auto-agent-open-saved" class="secondary" hidden>Open Saved commutes</button>
@@ -178,15 +178,15 @@
   </section>
   <div class="toast-region"><p id="global-status" class="toast" role="status" hidden></p><p id="global-error" class="toast error" role="alert" hidden></p></div>
   <nav class="bottom-nav" aria-label="Main navigation">
-    <button type="button" id="live-tab" aria-controls="live-panel" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6Zm6-3v15m6-12v15"/></svg><span>Explore</span></button>
-    <button type="button" id="saved-tab" aria-controls="saved-panel" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4h12v17l-6-4-6 4V4Z"/></svg><span>Saved</span></button>
-    <button type="button" id="agent-tab" aria-controls="agent-panel" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 2 2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4L12 2Z"/></svg><span>Agent</span></button>
+    <button type="button" id="live-tab" aria-controls="live-panel" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><polygon points="17,7 14,14 7,17 10,10"/></svg><span>Explore</span></button>
+    <button type="button" id="saved-tab" aria-controls="saved-panel" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><polygon points="5,3 19,3 19,21 12,16 5,21"/><line x1="9" y1="8" x2="15" y2="8"/></svg><span>Saved</span></button>
+    <button type="button" id="agent-tab" aria-controls="agent-panel" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="5"/><path d="M12 2V6 M9 11V13 M15 11V13 M7 19V22L11 19"/></svg><span>Agent</span></button>
   </nav>
 
   <dialog id="settings-dialog" class="settings-dialog" aria-labelledby="settings-title" aria-describedby="settings-description">
     <div class="settings-heading">
       <div><p class="eyebrow">TransitSense</p><h2 id="settings-title">Settings</h2></div>
-      <button id="settings-close" type="button" class="icon-button" aria-label="Close settings" autofocus><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      <button id="settings-close" type="button" class="icon-button" aria-label="Close settings" autofocus><svg aria-hidden="true" viewBox="0 0 24 24"><line x1="5" y1="5" x2="19" y2="19"/><line x1="19" y1="5" x2="5" y2="19"/></svg></button>
     </div>
     <p id="settings-description">Personalize the app on this device.</p>
     <label for="theme-select">Appearance</label>

@@ -34,6 +34,6 @@ Live bus data credit goes to TGSRTC via reclaim.city. The local service can requ
 
 ## Rights and scope
 
-The [MIT licence](LICENSE) applies to Vijay Pagolu’s original TransitSense application code and its accompanying original documentation. Copyright (c) 2026 Vijay Pagolu. Third-party code, external assets, map databases, transit data and service content retain their separate terms. MapLibre GL JS has its own licence and the bundled OpenStreetMap derivative remains under ODbL 1.0.
+The [MIT licence](LICENSE) covers only original TransitSense code by Vijay Pagolu. Copyright (c) 2026 Vijay Pagolu. Third-party code, external assets, map databases, transit data and service content retain their separate terms. MapLibre GL JS has its own licence and the bundled OpenStreetMap derivative remains under ODbL 1.0.
 
 See [third-party notices](THIRD_PARTY_NOTICES.md) for source credits, attribution, licence files and upstream terms. The mixed-origin bus archive and unofficial metro compilation need source-specific review before redistribution. Operator terms alone may not cover community material. Keep detailed timetable excerpts, raw positions, source recordings, route indexes and generated walking databases out of the release. Review permissions separately before changing how any service or data is used. No operator endorsement is implied.

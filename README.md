@@ -2,7 +2,7 @@
 
 TransitSense compares published bus and metro journeys in Hyderabad with a departure time and an optional arrival deadline. You can check a stop board, inspect a mapped walk between buses, and revisit a saved commute. A local Python service runs the planner and opens its data to a browser on the same computer.
 
-**First source release candidate for private review.** The source includes a street map. To run the planner, build a local bus timetable index from separately acquired data. No Gemini key is required. This single-user prototype has no verified real-world arrival accuracy or public hosting assessment.
+**v1.0.0 source-only release candidate for private review.** The source includes a street map. To run the planner, build a local bus timetable index from separately acquired data. No Gemini key is required. This single-user prototype has no verified real-world arrival accuracy or public hosting assessment.
 
 ## Start on Windows
 
@@ -43,8 +43,10 @@ python -B -m scripts.audit_release
 - [Security and privacy](SECURITY.md) covers network requests, stored data and reporting.
 - [Changelog](CHANGELOG.md) summarizes the first source release.
 
-## Licence and credits
+## Development and licence
 
-The [MIT licence](LICENSE) applies to Vijay Pagolu’s original TransitSense application code and its accompanying original documentation. Copyright (c) 2026 Vijay Pagolu. Third-party code, external assets, map databases, transit data and service content retain their separate terms.
+Vijay Pagolu developed TransitSense with assistance from ChatGPT and Codex. The application uses custom geometric icons drawn directly in SVG. See the [release review](RELEASE.md) for provenance checks and their limits.
+
+The [MIT licence](LICENSE) covers only original TransitSense code by Vijay Pagolu. Copyright (c) 2026 Vijay Pagolu. Third-party code, external assets, map databases, transit data and service content retain their separate terms.
 
 [Third-party notices](THIRD_PARTY_NOTICES.md) cover the bundled MapLibre assets and OpenStreetMap database separately. Map data © OpenStreetMap contributors. Live bus data credit goes to TGSRTC via reclaim.city.

@@ -1,6 +1,6 @@
 # Third-party notices and data terms
 
-The [MIT licence](LICENSE) applies to Vijay Pagolu’s original TransitSense application code and its accompanying original documentation. Copyright (c) 2026 Vijay Pagolu. Third-party code, external assets, map databases, transit data and service content retain their separate terms.
+The [MIT licence](LICENSE) covers only original TransitSense code by Vijay Pagolu. Copyright (c) 2026 Vijay Pagolu. Third-party code, external assets, map databases, transit data and service content retain their separate terms.
 
 The inherited source records below date to 25 December 2026. No external terms or services were rechecked during offline release verification. Upstream terms,
 permissions and APIs can change; review them again before redistribution or
@@ -38,9 +38,9 @@ public geographic context, not a user location history.
 The database was derived from the dated
 [OSM France Telangana extract](https://download.openstreetmap.fr/extracts/asia/india/telangana-latest.osm.pbf),
 filtered/clipped/simplified and compacted using the bundled developer scripts.
-The online source URL rotates; the exact retrieval date and digest in the
-manifest identify the tested snapshot, and the bundled derivative itself is
-distributed, not the raw PBF. Keep the derivative, licence and provenance
+The source URL changes over time. The manifest records the upstream
+Last-Modified timestamp and the source SHA-256 digest. The retrieval time
+is unknown. This release includes the derivative and excludes the raw PBF. Keep the derivative, licence and provenance
 accessible together and preserve visible map credit. Distribute modified
 versions of this geographic database under the same ODbL terms; these
 conditions do not independently license the unrelated application software.
