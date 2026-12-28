@@ -1,0 +1,8 @@
+[
+  {
+    "bus_stop_sha256": "5b950e77941d01cdf246d00b1ece546bc95234b77d98b44c9187e2733afa696a",
+    "metro_stop_sha256": "d3b51b8a86a1937eba493d5845ce65e7a4423a0baf6804c969839acc63369959",
+    "facility": "Fictional interchange",
+    "source": "https://example.invalid/facility"
+  }
+]

@@ -1,0 +1,127 @@
+# TransitSense Hyderabad 1.0.0 source review
+
+**Private source candidate, 28 December 2026.** This is the first public version number. The application runs locally. This review covers the source folder only. It establishes neither live arrival accuracy nor readiness for public hosting.
+
+## Source inventory
+
+[TREE.txt](TREE.txt) lists every file relative to the repository root, including itself. The six subdirectories are `scripts/`, `tests/`, `transitsense/`, `transitsense/web/`, `transitsense/web/basemap/` and `transitsense/web/vendor/`. No wrapper folder is required.
+
+The staging copy began with 321 files. The review removed 41 and retained 280 original paths, including revisions. The interchange audit covered 286 files. Adding `LICENSE` brings the final candidate to **287 files** with 14 at the root, including the fictional configuration example. There are 74 scripts and helpers, 138 test files and helpers, 48 application modules, five first-party web assets and eight third-party or provenance files. Added files are `LICENSE`, `.gitattributes`, `TREE.txt`, `RELEASE.md`, `interchanges.example.json`, `scripts/fixture_checks.py` and `tests/link_fixtures.py`.
+
+## Licence scope
+
+The [MIT licence](LICENSE) applies to Vijay Pagolu’s original TransitSense application code and its accompanying original documentation. Copyright (c) 2026 Vijay Pagolu. Third-party code, external assets, map databases, transit data and service content retain their separate terms. Preserve the [third-party notices](THIRD_PARTY_NOTICES.md), MapLibre notices and ODbL attribution independently.
+
+## Reproduce the offline review
+
+Use a clean copy, Python 3.11+ with SQLite and Node.js on PATH. Run from the root in Windows Command Prompt. Keep Python assertions enabled. Use fresh test directories and no credentials. These commands do not require data acquisition.
+
+```cmd
+python -B -m transitsense --version
+python -B -m scripts.audit_release
+python -B -m unittest discover -s tests -v
+python -B -m scripts.verify_release
+python -B -m scripts.verify_agent_model
+python -B -m scripts.verify_v460_local_faults
+python -B -m scripts.benchmark_public_search_cache
+python -B scripts\verify_ui.py
+python -B scripts\verify_v230_access_ui.py
+python -B scripts\verify_v250_board_ui.py
+python -B scripts\verify_v280_stress_ui.py
+```
+
+The evaluator runner discovers the expected 22 modules, checks each workload and selected outcomes, blocks non-loopback networking in workers and compares stdout across two independent runs. It fails on missing or unexpected evaluators, invalid counts, nonzero exits or differing bytes. The unit suite runs separately. Review any warnings and skipped cases explicitly. The numbered filenames preserve internal test identifiers. They do not indicate released product versions.
+
+For optional rendered checks use Playwright for Python and an installed Chrome browser. The following example places screenshots and reports in a disposable local folder. Keep them out of the source distribution.
+
+```cmd
+python -B scripts\verify_browser.py --channel chrome --canvas-only --local-basemap --output browser-qa\smoke
+python -B scripts\verify_v70_point_browser.py --channel chrome --viewport 1440x900 --output browser-qa\point
+python -B scripts\verify_v80_agent_browser.py --channel chrome --viewport 1440x900 --output browser-qa\agent
+python -B scripts\verify_v160_auto_watch_browser.py --channel chrome --output browser-qa\watch
+python -B scripts\verify_v180_keyboard_browser.py --channel chrome --output browser-qa\keyboard
+```
+
+## Measured scope
+
+**READY FOR PRIVATE REVIEW** for the source copy only. The checks ran on Windows with Python 3.14.6, SQLite, Node.js 24.14.1, Playwright 1.63.0 and installed Chrome 159. No actual transit, online tile or model service was queried. No personal memory database, credentials, real transit index or provider recording was used. A bundled OSM derivative provided real geographic context.
+
+| Check | Observed result |
+| --- | --- |
+| Complete unittest discovery (286-file revision) | 1,110 passed in 112.681 seconds across 137 test modules. Zero failures, errors or skips. |
+| Controlled evaluation | 22 evaluators, 44 processes and identical output on both passes. 311 fixture rows per pass include decisions, watch ticks, matching and memory cases. |
+| Model adapter | Both fictional scenarios matched deterministic outcomes. Seven simulated requests and zero real model requests. |
+| JavaScript and local HTTP | All 35 integration groups across eight scenarios passed. Includes clean and indexed startup, access screening, fresh, stale and malformed boards, and two stress comparisons. |
+| Local readiness | With explicit empty paths, START.cmd --check exited 1 and explained the missing bus index. With synthetic bus, metro, shape and walk indexes the wrapper and strict doctor checks exited 0. |
+| Fault recovery | All nine checks passed, including port conflict, restart, token-protected catalog and journey requests, SQLite sidecars, missing or corrupt data and recovery. These nine also appear in unittest discovery. |
+| Cache benchmark | 3,500 synthetic rows, three repeat batches, stable responses and unchanged source. No production performance inference. |
+| Rendered local map | Chrome canvas passed at 1440 by 900, 768 by 1024, 375 by 812 and 320 by 568. The flow checked planning, evidence, controlled live markers, save, simulated replay and theme persistence. Missing-map fallback also passed. |
+| Additional browser scenarios | Point and assistant checks passed at 1440 by 900. Foreground automatic watches and keyboard interaction each passed at 320 by 568, 375 by 812 and 1440 by 900. No external page requests or page errors reported. |
+| Source and secrets | 287 files accounted for, 279 text files screened and 259 Python files compiled. All eight pinned assets and notices matched. First-party JavaScript and the Node harness passed syntax checks. |
+
+The MIT candidate passed 98 targeted tests in 13.015 seconds with no failures, errors or skips. This rerun covered the source and licence audit, installation, multimodal planning, point and watch behavior, commutes, walking security, basemap provenance and evaluator runner. Two installation tests used simulated link metadata because Windows denied link creation. The full suite count above belongs to the preceding interchange revision.
+
+The interchange revision reran full unittest discovery, the paired evaluators and the source audit. Other checks in the table record the original staging review. These checks overlap. Do not add fixture rows or UI groups to the unittest count. The listed browser checks used isolated contexts, offline street preferences, intercepted requests and synthetic transit services. Edge could not start in this environment. Chrome was used for the rendered checks. Other optional browser scripts, hardware WebGL, real data downloads and paid or live modes were outside the run.
+
+The release runner prints per-evaluator hashes. The SHA-256 of this run's aggregate JSON output, with LF line endings and the final newline, was `89bc3765090a8d29dc37ea33c65dbf3e23f4712ee4528d10a3382ea1945c4929`. The review retained no screenshots or raw run logs.
+
+### Test environment and corrections
+
+- Windows denied link creation. Eight tests reported warnings and used simulated link counts or reparse metadata where permission was denied. Native link creation and rejection still warrant a check on a permissive Windows host. Actual private export, collision refusal and CLI tests passed with synthetic files. Windows uses exclusive same-directory rename and other platforms retain the hard-link path.
+- Tests isolated report paths and stopped their own local HTTP server cooperatively. Browser checks now target the coordinate disclosure, visible endpoint markers, selected-marker close control and scrollable evidence on small screens. The assertion against unsupported route lines remains in place.
+- Temporary data was confined to the staging workspace. A Python audit hook restricted networking during review, with dedicated network guards for launcher fixtures and evaluator workers. Live diagnostic commands such as `scripts.audit_live_identity` and `scripts.observe_source_health --live` are outside the offline commands above.
+
+### Static review
+
+The source audit checks paths and sizes, UTF-8 text, common key formats, mail addresses, machine paths, likely opaque feed keys, asset hashes and launcher bytes. The working directory audit excludes Git metadata. The distributed source inventory contains no Git metadata or private configuration. It is a local consistency check. It cannot prove authorship, identify every possible embedded record or certify security.
+
+Ruff 0.16.8 found no undefined names or syntax errors. A separate advisory scan (`ruff check --isolated --no-cache --select S --ignore S101 transitsense scripts`) returned 45 findings. The review excluded the assertion-style rule because the test harness uses assertions. These are the reviewed categories.
+
+| Findings | Review |
+| --- | --- |
+| 26 SQL construction warnings | The formatted parts select fixed columns, table names, operators or placeholder counts. Runtime values use parameters. |
+| 11 URL-opening warnings | The call sites use configured transit or map sources and loopback fixtures. Some optional download paths rely on the host's normal HTTPS and redirect behavior. Prefer verified local inputs or the pinned setup. |
+| 5 subprocess and executable lookup warnings | Local launch and developer checks use argument lists. Use trusted Python, Node and GDAL installations and a trusted PATH. |
+| 2 ignored exception warnings | These concern closing HTTP error objects. The original request still fails. |
+| 1 possible password | The literal names the local token header. The server generates the token at runtime. |
+
+No credential or remaining raw archive identifier was identified by the checks. These findings do not constitute a clean security certification.
+
+## Exclusions from this staging copy
+
+The lists below account for all 41 removed files. Script and test names are relative to the indicated directory.
+
+### Root documents (13)
+
+- `ARCHIVED_REPLAY_V30.md`, `EVALUATION.md`, `HOLDOUT_V22.md`, `LOCAL_FAULT_RECOVERY_V46.md`, `PILOT_READINESS.md` and `VALIDATION.md` described prior runs, private evidence or milestone-specific verification.
+- `CONTRIBUTING.md`, `DEMO.md`, `INSTALLATION.md`, `LEGACY_CLI.md`, `LOCAL_MEMORY.md`, `PUBLICATION_CHECKLIST.md` and `ROADMAP.md` contained superseded workflows, examples or internal plans. Current instructions are in [setup](SETUP.md), [security](SECURITY.md), the CLI help and this review.
+
+### Removed from scripts (25)
+
+- `benchmark_archive_search_cache.py`, `demo_check.py`, `evaluate_v220_holdout.py`, `evaluate_v300_replay.py`, `measure_auto_latency.py` and `measure_product_performance.py` relied on archived indexes, historical controls, source-derived IDs or evidence manifests.
+- `validate_access_workflow.py`, `validate_bus_connections.py`, `validate_landmarks.py`, `validate_real_west.py`, `validate_stop_boards.py` and `validate_v70_holdouts.py` used fixed geographic, schedule or holdout cases. Independent SQL and path checks for fictional fixtures now live in `fixture_checks.py`.
+- `verify_real.py`, `verify_real_basemap.py`, `verify_real_multimodal.py`, `verify_v15_real_access_browser.py`, `verify_v16_real_transfer_browser.py`, `verify_v17_real_saved.py`, `verify_v19_launcher.py`, `verify_v22_real_walk_browser.py` and `verify_v70_real_browser.py` expected real local indexes, copied data or specific public stops.
+- `measure_live_coverage.py` and `verify_online_browser.py` required external observations or online tiles. `verify_bus_interactions.py` and `verify_product.py` depended on retired checks or historical evidence.
+
+### Removed from tests (3)
+
+- `test_v18_security.py` checked the retired dated identity report format. The source audit now rejects the entire reports directory. Live identity classification and source policy retain dedicated synthetic tests.
+- `test_v100_product_gate.py` checked orchestration of the retired product and archive gates. New tests cover evaluator inventory, reproducibility, output validation and the source audit.
+- `test_v170_product_performance.py` checked the retired archived timing tool. The synthetic cache benchmark does not establish production latency.
+
+### Removed within retained files
+
+Archive modes in the departure, walk-to-stops, walking-transfer, automatic-transfer and model checks were retired. The old report pins, frozen manifest checks and archive-only worker tests no longer apply. Synthetic holdout and replay tests retain route, geometry, walk and decision checks. Historical counts and archived results do not carry forward.
+
+Removed all six built-in interchange pairs and verified that none of the 12 prior digests remained in distributed files. The optional local file is ignored by Git and excluded by the source audit. The audit checks the example against the fictional fixture. Tests cover removal after a successful lookup, malformed and partially unmatched lists, directed walking requirements, direct journeys and bus-only isolation. See [local setup](SETUP.md#optional-interchanges).
+
+### Never included in the release
+
+The incoming copy already lacked the private repository and original local data. Excluded classes include Git metadata, `evaluation/`, `candidate-evidence/`, screenshots, recordings, provider payloads, raw or extracted transit archives, timetable excerpts, PBF files, generated databases and sidecars, saved preferences, private exports, environment files, credentials, logs, caches, installed packages, virtual environments and binaries. Synthetic fixture definitions generate temporary test rows locally. The browser renderer and geographic database are the documented third-party exceptions.
+
+## Decisions before any publication
+
+1. The staging copy has no prior authorship history. Confirm rights to any contributed or adapted material before public distribution. The MIT notice covers only the original work identified above.
+2. Review permissions for any separately supplied interchange data, mixed-origin schedule terms, and any proposed use of operator records, notices and live positions. This source package supplies no transit feed redistribution rights.
+3. Preserve [third-party notices](THIRD_PARTY_NOTICES.md), MapLibre licences, visible map credit, the ODbL text and the [OSM provenance](transitsense/web/basemap/SOURCE.json). Recheck current service terms before any external use. The offline review did not fetch these links or obtain new permissions.
+4. The browser defaults to online street tiles. Consult [security and privacy](SECURITY.md) before first use. Live providers, actual Gemini responses, real journeys, public hosting and physical-device accessibility remain unverified.

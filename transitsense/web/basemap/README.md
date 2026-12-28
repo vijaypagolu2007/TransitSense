@@ -1,0 +1,11 @@
+# Offline Hyderabad geographic data
+
+**© OpenStreetMap contributors — [copyright and attribution](https://www.openstreetmap.org/copyright).**
+This standalone reduced geographic database is licensed under the [Open Data Commons Open Database License (ODbL) 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+The license text is included as ODbL-1.0.txt. The app code, GTFS and live transit data retain their separate terms.
+
+Source: [OSM France/Telangana PBF](https://download.openstreetmap.fr/extracts/asia/india/telangana-latest.osm.pbf), Last-Modified 2026-12-25 00:37:47 UTC. A single public downloadable dataset was used; no tile downloading or service cache was used. Source is an upstream continuously updated URL, whose exact version and checksum at retrieval appear in SOURCE.json. This folder provides the reduced derivative dataset and the source conversion script to comply with the license.
+
+Coverage is a fixed Hyderabad coordinate extent (78.2–78.7° E, 17.2–17.7° N). Real OpenStreetMap geometries were filtered by tag, spatially clipped, simplified by a small degree tolerance, and rounded to five decimal places. See SOURCE.json for exact counts, filter, bounds, geometry simplification and checksum. Two upstream invalid polygon topology failures were skipped during conversion. Actual streets, rails, waterways, green space, urban land-use areas and selected named public places are retained. Building/house address, OSM contributor and other metadata are not bundled. Some minor paths are deliberately omitted; this is a dated geographic context map, **not live traffic, navigation-grade road routing or an official city boundary**.
+
+Reproduce with GDAL `ogr2ogr` (3.10+, OSM and GeoJSONSeq drivers) and Python 3.11+, after downloading a source copy: `python scripts/build_offline_basemap.py /path/to/telangana.osm.pbf --snapshot '2026-12-25T00:37:47Z'`. Then run `python scripts/compact_offline_basemap.py` to reproduce the final grouped GeoJSON. The compaction groups unnamed road fragments by road class and 0.025° spatial cells, reducing feature-object overhead without deleting or joining any line fragments. SOURCE.json records both original and grouped feature counts and the number of original road line fragments retained. The extraction tools are developer-only; the packaged app has no external map dependencies.

@@ -1,0 +1,171 @@
+/* Map renderer only. Interface overlays are styled by style.css. */
+.ts-map-root { overflow: hidden; background: #e1e8e4; isolation:isolate; }
+.ts-map-root[data-map-theme="dark"] { background:#101e29; }
+.ts-map-root:focus-visible { outline:3px solid #1668d7; outline-offset:-3px }
+.ts-map-engine, .ts-map-grid { position:absolute; inset:0; width:100%; height:100%; }
+.ts-map-grid { cursor:grab; touch-action:none; user-select:none; }
+.ts-map-grid:active { cursor:grabbing; }
+.ts-map-engine[hidden],.ts-map-grid[hidden] { display:none !important; }
+.ts-map-engine { background:#e1e8e4; }
+.ts-map-root[data-map-theme="dark"] .ts-map-engine { background:#101e29; }
+.ts-map-grid .ts-map-background { fill:#e1e8e4; }
+.ts-map-grid .ts-map-gridline { stroke:#bdcdc8; stroke-width:1; stroke-dasharray:3 6; }
+.ts-map-grid .ts-map-grid-label { font:11px system-ui,sans-serif; fill:#536d66; paint-order:stroke;stroke:#e1e8e4;stroke-width:3px; }
+.ts-map-grid .ts-map-context { font:650 17px system-ui,sans-serif; fill:#46655e; stroke:none; }
+.ts-map-grid .ts-map-route-outline { fill:none; stroke:#edf5f6; stroke-width:10; stroke-linejoin:round; stroke-linecap:round; }
+.ts-map-grid .ts-map-route { fill:none; stroke:#1664d9; stroke-width:5; stroke-linejoin:round; stroke-dasharray:9 11; stroke-linecap:round; }
+.ts-map-grid .ts-map-stop { fill:#f8fcfc; stroke:#1664d9; stroke-width:2.5; }
+.ts-map-grid .ts-map-endpoint { fill:#1664d9; stroke:#fff; stroke-width:3; }
+.ts-map-grid .ts-map-label { font:650 12px system-ui,sans-serif; fill:#174378; paint-order:stroke;stroke:#f1f5f2;stroke-width:4px; }
+.ts-map-grid .ts-map-marker { fill:#708580; fill-opacity:.62; stroke:#eef5f0; stroke-width:1.25; cursor:pointer; }
+.ts-map-grid .ts-map-marker[data-association="selected_route"] { fill:#c47916; fill-opacity:1; stroke:#fff5dc; stroke-width:2; }
+.ts-map-grid .ts-map-marker[data-association="other_indexed_route"] { fill:#178075; fill-opacity:.9; }
+.ts-map-grid .ts-map-marker[data-association="route_unknown"] { fill:#758d87; fill-opacity:.7; }
+.ts-map-grid .ts-map-marker:hover { fill-opacity:1; stroke-width:3; }
+.ts-map-grid .ts-map-pinned { fill:#f5a524; stroke:#5b390a; stroke-width:2.25; }
+.ts-map-root[data-map-theme="dark"] .ts-map-grid .ts-map-background { fill:#152731; }
+.ts-map-root[data-map-theme="dark"] .ts-map-grid .ts-map-gridline { stroke:#38515e; }
+.ts-map-root[data-map-theme="dark"] .ts-map-grid .ts-map-grid-label { fill:#a9c1ca;stroke:#152731; }
+.ts-map-root[data-map-theme="dark"] .ts-map-grid .ts-map-context { fill:#b8cbd0; }
+.ts-map-root[data-map-theme="dark"] .ts-map-grid .ts-map-route-outline { stroke:#14222d; }
+.ts-map-root[data-map-theme="dark"] .ts-map-grid .ts-map-route { stroke:#75baff; }
+.ts-map-root[data-map-theme="dark"] .ts-map-grid .ts-map-stop { fill:#152731;stroke:#75baff; }
+.ts-map-root[data-map-theme="dark"] .ts-map-grid .ts-map-endpoint { fill:#75baff;stroke:#152731; }
+.ts-map-root[data-map-theme="dark"] .ts-map-grid .ts-map-label { fill:#d8ebff;stroke:#152731; }
+.ts-map-root[data-map-theme="dark"] .ts-map-grid .ts-map-marker { stroke:#152731; }
+.ts-map-root[data-map-theme="dark"] .ts-map-grid .ts-map-marker[data-association="selected_route"] { fill:#ffc566;stroke:#4c3008; }
+.ts-map-root[data-map-theme="dark"] .ts-map-grid .ts-map-marker[data-association="other_indexed_route"] { fill:#5ed2bd; }
+.ts-map-root[data-map-theme="dark"] .ts-map-grid .ts-map-marker[data-association="route_unknown"] { fill:#91a8aa; }
+.ts-map-attribution { position:absolute; z-index:2; right:12px; bottom:66px; max-width:calc(100% - 24px); border:1px solid #bccac7; border-radius:5px; background:#f5f8f6e8; color:#35544c; font:500 11px/1.5 system-ui,sans-serif; padding:4px 7px; }
+.ts-map-attribution a { color:inherit; text-decoration:underline; font-weight:650; }
+.ts-map-root[data-app-map-theme="dark"] .ts-map-attribution { background:#10222eed; color:#bfdae3; border-color:#435968; }
+.ts-map-attribution a:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+@media(max-width:520px) { .ts-map-attribution { bottom:6px;right:6px; font-size:10px; } }
+
+.ts-map-end-label { pointer-events:none; white-space:nowrap; font:650 12px/1.2 system-ui,sans-serif; color:#174378; background:#f5f9f7ed; border:1px solid #c7dad5; border-radius:5px; padding:3px 6px; box-shadow:0 1px 3px #19352f22; }
+.ts-map-root[data-map-theme="dark"] .ts-map-end-label { color:#d7eaff;background:#142933ed; border-color:#496571; }
+
+/* Local source-data basemap. Canvas and marker SVG share the same map viewport. */
+.ts-map-offline-canvas,.ts-map-place-labels{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.ts-map-offline-canvas{z-index:0;display:block}
+.ts-map-root[data-basemap="local"] .ts-map-grid{z-index:1;background:transparent}
+.ts-map-root[data-basemap="local"] .ts-map-grid .ts-map-background{fill:transparent}
+.ts-map-root[data-basemap="local"] .ts-map-grid .ts-map-gridline,.ts-map-root[data-basemap="local"] .ts-map-grid .ts-map-grid-label,.ts-map-root[data-basemap="local"] .ts-map-grid .ts-map-context{display:none}
+.ts-map-place-labels{z-index:1;overflow:hidden}
+.ts-map-offline-canvas[hidden],.ts-map-place-labels[hidden]{display:none!important}
+.ts-map-place-label{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;fill:#50616c;paint-order:stroke;stroke:#fafbf7;stroke-width:3px;stroke-linejoin:round}
+.ts-map-root[data-map-theme="dark"] .ts-map-place-label{fill:#d0dae5;stroke:#1c2731}
+.ts-map-attribution{font-size:11px;border-radius:7px;padding:4px 8px;box-shadow:0 1px 3px #26364919}
+.ts-map-grid .ts-map-label,.ts-map-end-label{font-size:13px;font-weight:620;letter-spacing:-.012em}
+.ts-map-end-label{padding:5px 7px;border-radius:7px}
+@media(max-width:520px){.ts-map-attribution{font-size:10.5px}}
+
+/* Optional role text shares one collision-aware projection for local and
+   online streets. Never take pointer events away from the real markers. */
+.ts-map-route-labels{position:absolute;inset:0;width:100%;height:100%;z-index:2;pointer-events:none;overflow:hidden}
+.ts-map-route-labels .ts-map-label{font:650 12px/1.2 system-ui,sans-serif;letter-spacing:-.01em;fill:#174378;stroke:#f1f5f2;stroke-width:3px;paint-order:stroke;stroke-linejoin:round;pointer-events:none}
+.ts-map-route-labels .ts-map-end-label{background:none;border:none;border-radius:0;padding:0;box-shadow:none}
+.ts-map-root[data-map-theme="dark"] .ts-map-route-labels .ts-map-label{fill:#d8ebff;stroke:#152731}
+.ts-map-grid .ts-map-pin-letter{font:750 9px system-ui,sans-serif;fill:#412900;stroke:none;pointer-events:none}
+
+/* Labels are cartographic context, not interface text. Avoid bright oversized place names. */
+.ts-map-place-label{font-weight:500;letter-spacing:-.025em;fill:#657079;stroke:#f4f3ee;stroke-width:2.5px}
+.ts-map-place-label[data-place-kind="water"]{fill:#39768a;font-style:italic}
+.ts-map-place-label[data-place-kind="park"]{fill:#60805e}
+
+.ts-map-place-label[data-place-rank="0"],.ts-map-place-label[data-place-rank="1"]{font-weight:650;letter-spacing:-.01em}
+
+/* Credits are small map-edge text, not an oversized floating information card. */
+.map-workspace .ts-map-root .ts-map-attribution[data-credit-dock="map"]{
+  position:absolute;left:var(--credit-left,8px)!important;top:var(--credit-top,auto)!important;right:auto!important;bottom:auto!important;
+  width:max-content;max-width:calc(100% - 16px)!important;padding:2px 5px;border:0;border-radius:4px;
+  background:#f8faf7ee;color:#34434a;box-shadow:none;font:500 11px/1.2 system-ui,sans-serif;overflow-wrap:normal;
+}
+.map-workspace .ts-map-attribution a{font-weight:500;text-decoration:underline;text-underline-offset:2px}
+#journey-sheet>.ts-map-attribution[data-credit-dock="sheet"],#search-panel>.ts-map-attribution[data-credit-dock="search"]{
+  position:sticky;top:0!important;left:auto!important;right:auto!important;bottom:auto!important;z-index:4;
+  width:auto;max-width:none!important;margin:0 12px 5px;padding:3px 0;border:0;border-radius:0;background:var(--panel);color:var(--muted);
+  box-shadow:none;font:500 11px/1.3 system-ui,sans-serif;
+}
+@media(max-width:520px){
+  .map-workspace .ts-map-root .ts-map-attribution[data-credit-dock="map"]{font-size:10.5px}
+}
+
+
+/* Credits are part of the card footer, never a strip over the map. */
+#journey-sheet>.ts-map-attribution[data-credit-dock="sheet"],
+#search-panel>.ts-map-attribution[data-credit-dock="search"]{
+  position:relative;top:auto!important;bottom:auto!important;left:auto!important;right:auto!important;
+  flex:none;margin:0;padding:0 16px 8px;min-width:0;width:100%;
+  background:transparent;color:var(--muted);font-size:10.5px;line-height:1.2;
+}
+#journey-sheet[data-expanded="true"]>.ts-map-attribution[data-credit-dock="sheet"]{
+  position:sticky;bottom:0!important;top:auto!important;background:var(--panel);padding-top:6px;
+}
+#journey-sheet[data-expanded="false"]:has(>.ts-map-attribution) .sheet-summary{
+  padding-bottom:8px;
+}
+@media(max-width:350px){
+  #journey-sheet>.ts-map-attribution[data-credit-dock="sheet"],#search-panel>.ts-map-attribution[data-credit-dock="search"]{padding-left:12px;padding-right:12px}
+}
+
+
+/* Legal map attribution: small, left-edge text, never an opaque map banner. */
+.map-workspace .ts-map-root .ts-map-attribution[data-credit-dock="map"]{
+  max-width:min(268px,calc(100% - 20px))!important;
+  background:none!important;border:none;padding:1px 0;box-shadow:none;border-radius:0;
+  color:#273e4b;font:600 10.5px/1.24 system-ui,sans-serif;
+  text-shadow:0 1px 1px #fff,-1px 0 1px #fff,1px 0 1px #fff,0 -1px 1px #fff;
+}
+.map-workspace .ts-map-root .ts-map-attribution[data-credit-dock="map"] a{font-weight:600}
+
+.ts-map-credit-osm{display:block}
+
+
+/* Requested map-edge anchor: leave only enough space to read the credits. */
+.map-workspace .ts-map-root .ts-map-attribution[data-credit-dock="map"]{
+  left:5px!important;bottom:4px!important;top:auto!important;right:auto!important;
+}
+.map-workspace #journey-sheet{
+  bottom:max(var(--edge),var(--map-credit-clearance,24px));
+  max-height:var(--journey-sheet-max-height,calc(100% - var(--map-credit-clearance,24px) - var(--edge)));
+}
+.map-workspace #journey-sheet[data-expanded="true"]{
+  max-height:var(--journey-sheet-expanded-max-height,calc(100% - var(--map-credit-clearance,24px) - 74px));
+}
+@media(max-width:840px){
+  .map-workspace #journey-sheet{
+    max-height:var(--journey-sheet-max-height,calc(100% - var(--map-credit-clearance,24px) - 118px));
+  }
+  .map-workspace #journey-sheet[data-expanded="true"]{
+    max-height:var(--journey-sheet-expanded-max-height,calc(100% - var(--map-credit-clearance,24px) - 110px));
+  }
+  .map-workspace:has(.search-panel:not([data-collapsed="true"])) .floating-toolbar{
+    bottom:max(12px,var(--map-credit-clearance,24px));
+  }
+}
+
+/* Geometry source is visible independently per leg. Solid = supplied GTFS
+   shape; dashed = ordered-stop schematic, not actual road/track geometry. */
+.ts-map-grid .ts-map-route[data-geometry-type="gtfs_shape"]{stroke-dasharray:none}
+.ts-map-grid .ts-map-route-outline[data-geometry-type="stop_sequence_schematic"]{stroke-dasharray:9 11}
+
+/* The visible position stays exact; the transparent 44px hit target improves
+   selection on mobile without moving or enlarging real vehicle observations. */
+.ts-map-grid .ts-map-marker-hit{fill:transparent;stroke:none;pointer-events:all;cursor:pointer}
+
+/* Multimodal route: color encodes travel mode, line style encodes evidence. */
+.ts-map-grid .ts-map-route[data-travel-mode="metro"]{stroke:#7b3fc6}
+.ts-map-grid .ts-map-route[data-travel-mode="walk"]{stroke:#087e64;stroke-width:4.2;stroke-dasharray:4 6}
+.ts-map-grid .ts-map-route-outline[data-travel-mode="walk"]{stroke-width:7;stroke-dasharray:3 7}
+
+/* Route-associated bus pictogram; actual observed location, not live ETA. */
+.ts-map-grid .ts-bus-marker{cursor:pointer;fill-opacity:1;stroke:none}
+.ts-map-grid .ts-bus-marker .ts-bus-background{fill:#c47916;stroke:#fff5dc;stroke-width:1.2}
+.ts-map-grid .ts-bus-marker .ts-bus-body{fill:#fff;stroke:none}
+.ts-map-grid .ts-bus-marker .ts-bus-window{fill:#9a580f;stroke:none}
+.ts-map-grid .ts-bus-marker .ts-bus-wheels{fill:none;stroke:#fff;stroke-width:1.7;stroke-linecap:round}
+
+.ts-map-board-stop{fill:#fff;stroke:#1664d9;stroke-width:3}
+
+.ts-map-access-preview{fill:#fff;stroke:#7b3fc6;stroke-width:3;stroke-dasharray:3 2}

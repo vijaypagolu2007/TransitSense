@@ -1,0 +1,4 @@
+* text=auto eol=lf
+START.cmd text eol=crlf
+transitsense/web/vendor/* -text
+transitsense/web/basemap/* -text

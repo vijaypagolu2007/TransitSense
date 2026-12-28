@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="transitsense-token" content="__TRANSITSENSE_TOKEN__">
+  <meta name="color-scheme" content="light dark">
+  <title>TransitSense · Hyderabad</title>
+  <link rel="stylesheet" href="/vendor/maplibre-gl.css">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/map.css">
+  <script defer src="/vendor/maplibre-gl-csp.js"></script>
+  <script defer src="/map.js"></script>
+  <script defer src="/app.js"></script>
+</head>
+<body>
+<a id="skip-main" class="skip" href="#search-title">Skip to journey search</a>
+<main id="main" class="app-shell">
+  <section id="live-panel" class="map-workspace" aria-label="Explore Hyderabad">
+    <div id="map" class="map-canvas" role="region" aria-label="Geographical transit map" aria-describedby="map-keyboard-help"></div>
+    <p id="map-keyboard-help" class="sr-only">Arrow keys pan, plus and minus zoom. Enter selects the map center while choosing a point. The journey and bus observations also have text details.</p>
+    <div class="floating-toolbar">
+      <button type="button" id="live-opt-in" disabled aria-pressed="false" class="map-control" aria-label="Live buses" aria-describedby="live-state" title="Live buses: Off">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 12v8m-4.2-4.2a6 6 0 1 1 8.4 0M5 19a10 10 0 1 1 14 0"/><circle cx="12" cy="10" r="1.5"/></svg><span class="sr-only" id="live-state">Off</span>
+      </button>
+    </div>
+    <div class="map-actions" aria-label="Map controls">
+      <div class="zoom-group"><button type="button" id="zoom-in" aria-label="Zoom in">+</button><button type="button" id="zoom-out" aria-label="Zoom out">−</button></div>
+      <button type="button" id="map-reset" class="map-icon" aria-label="Fit journey or Hyderabad map" title="Fit journey or Hyderabad map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/><circle cx="12" cy="12" r="3"/></svg></button>
+    </div>
+    <button id="settings-live" class="icon-button settings-button" type="button" aria-label="App settings" title="App settings" aria-haspopup="dialog" aria-controls="settings-dialog"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 3-.5 2.6-2.1 1.2-2.5-.9-2 3.4 2 1.8v2.4l-2 1.8 2 3.4 2.5-.9 2.1 1.2.5 2.6h4l.5-2.6 2.1-1.2 2.5.9 2-3.4-2-1.8v-2.4l2-1.8-2-3.4-2.5.9-2.1-1.2L13 3z" transform="translate(1 0)"/><circle cx="12" cy="12" r="3"/></svg></button>
+    <article id="search-panel" class="floating-panel search-panel">
+      <div class="brand-row">
+        <a href="#search-title" class="brand" aria-label="TransitSense Hyderabad">
+          <span class="brand-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="16" rx="4"/><path d="M5 11h14M8 19v2m8-2v2"/><circle cx="8.5" cy="15.5" r=".8"/><circle cx="15.5" cy="15.5" r=".8"/></svg></span>
+          <span>TransitSense<small>Hyderabad, India</small></span>
+        </a>
+        <div class="heading-actions"><button id="toggle-search" type="button" class="icon-button" aria-label="Collapse route search" aria-controls="search-body" aria-expanded="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button></div>
+      </div>
+      <div id="search-body" class="search-body">
+        <h1 id="search-title" class="sr-only" tabindex="-1">Plan your journey</h1>
+        <form id="plan-form">
+          <div class="mode-row">
+            <label for="commute-mode" class="sr-only">Transport mode</label>
+            <select id="commute-mode" class="mode-select"><option value="bus">Bus</option><option value="metro">Metro</option><option value="multimodal">Bus + Metro</option><option value="auto_point_bus">Bus + Walk (auto)</option></select>
+            <label for="search-kind" class="sr-only">Search type</label><select id="search-kind" class="search-kind"><option value="stops">Stops</option><option value="places">Places</option></select><span id="index-indicator" class="mode-indicator">Checking local schedules…</span>
+            <button type="button" id="refresh-state" class="icon-button" aria-label="Refresh local indexes" title="Refresh local indexes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-2 8M20 4v6h-6"/></svg></button>
+          </div>
+          <div class="route-inputs">
+            <div class="route-field">
+              <span class="route-point origin" aria-hidden="true"></span>
+              <label for="origin-query">From</label>
+              <input id="origin-query" placeholder="Search stop or station" autocomplete="off" maxlength="100">
+              <button type="button" id="search-origin" class="icon-button" aria-label="Search origin stops" title="Search origin stops"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg></button>
+            </div>
+            <div class="route-field">
+              <span class="route-point destination" aria-hidden="true"></span>
+              <label for="destination-query">To</label>
+              <input id="destination-query" placeholder="Search stop or station" autocomplete="off" maxlength="100">
+              <button type="button" id="search-destination" class="icon-button" aria-label="Search destination stops" title="Search destination stops"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg></button>
+            </div>
+          </div>
+          <p id="multimodal-note" class="small muted" hidden>Choose named places or map pins. Find mapped access can suggest a nearby point; walking and entrances are unverified.</p><div id="selection-summary" class="selection-summary" aria-live="polite"></div><div id="access-actions" class="button-row mapped-access-actions" hidden><button id="access-origin" class="secondary" type="button" aria-label="Find mapped access points for From landmark" hidden>Find mapped access · From</button><button id="access-destination" class="secondary" type="button" aria-label="Find mapped access points for To landmark" hidden>Find mapped access · To</button></div>
+          <div class="pin-row"><button id="pick-origin" class="text-button" type="button" aria-pressed="false">Set from on map</button><button id="pick-destination" class="text-button" type="button" aria-pressed="false">Set to on map</button><button type="button" id="swap-stops" class="icon-button" aria-label="Swap origin and destination" title="Swap origin and destination">⇅</button></div>
+          <div id="pick-status" class="small muted" role="status" hidden></div>
+          <div id="search-results" class="search-results" aria-live="polite" hidden></div>
+          <details id="trip-options" class="trip-options">
+            <summary><span>Leave &amp; arrive by</span> <span id="time-preview" class="muted"></span></summary>
+            <div class="option-grid">
+              <div class="departure-offsets" role="group" aria-label="Change departure in India time">
+                <button type="button" id="depart-now" class="secondary">Now</button>
+                <button type="button" id="depart-earlier" class="secondary" aria-label="Depart 15 minutes earlier">−15 min</button>
+                <button type="button" id="depart-later" class="secondary" aria-label="Depart 15 minutes later">+15 min</button>
+              </div>
+              <label for="depart-at">Depart (IST)<input type="datetime-local" id="depart-at" required></label>
+              <label for="arrive-by">Arrive by (IST, optional)<input type="time" id="arrive-by" aria-describedby="deadline-date"></label>
+              <p id="deadline-date" class="small muted" role="status">Deadline on the departure date.</p>
+              <label id="point-network-label" for="point-network" hidden>Point journey network<select id="point-network"><option value="mixed">All supported modes (Bus + Metro)</option><option value="bus_only">Bus + Walk only</option></select></label><label id="bus-transfer-label" class="bus-transfer-toggle" for="bus-transfer-opt-in" hidden><input id="bus-transfer-opt-in" type="checkbox" aria-describedby="bus-transfer-note"><span>Allow one bus transfer</span><small id="bus-transfer-note" class="muted">Same indexed stop only; at least a 5-minute planning buffer. Timings are estimates.</small></label><label id="transfer-preference" for="max-transfers">Same-mode transfers<select id="max-transfers"><option value="0">Direct only</option><option value="1" selected>Up to one transfer</option></select></label>
+            </div>
+            <p id="departure-note" class="small muted" hidden></p><div id="point-stress-action" class="stress-action" hidden><button id="point-stress-check" type="button" class="secondary" aria-describedby="point-stress-note" disabled>Check hypothetical delays</button><p id="point-stress-note" class="tiny muted">Try 0, 5, 10 and 15 minute bus delays. Schedule only, not predicted delays.</p></div>
+          </details>
+        </form>
+        <details class="location-options">
+          <summary>Enter map coordinates instead</summary>
+          <p id="coordinates-note" class="small muted">Choose nearest indexed stops from a pin. No geocoding or walking-route claim.</p>
+          <div class="coordinate-fields"><label for="pin-lat">Latitude<input type="number" id="pin-lat" min="-90" max="90" step="any" placeholder="17.43"></label><label for="pin-lon">Longitude<input type="number" id="pin-lon" min="-180" max="180" step="any" placeholder="78.50"></label></div>
+          <div class="button-row"><button id="coords-origin" type="button" class="secondary">Find from</button><button id="coords-destination" type="button" class="secondary">Find to</button></div>
+        </details>
+        <details id="walk-transfer-panel" class="walk-transfer-panel feature-disclosure" hidden><summary>Walking bus change <span class="feature-kicker">Pilot</span></summary><p class="small muted">Compare direct buses and mapped walking changes for the selected stops.</p><button id="walk-transfer-auto" type="button" class="primary" disabled>Find walking changes</button><div class="button-row auto-decision-actions"><button id="walk-transfer-live" type="button" class="secondary" disabled>Check live evidence</button><button id="walk-transfer-save" type="button" class="secondary auto-save-action" disabled>Save auto commute</button></div><p class="tiny muted auto-panel-note">Live: today, now to two hours ahead. No arrival guarantee or automatic saving.</p><details class="manual-disclosure stress-action"><summary>Hypothetical delays</summary><p class="tiny muted">Compare schedule options under 0, 5, 10 and 15 minute bus arrival delays. No live check.</p><button id="walk-transfer-stress" type="button" class="secondary" disabled>Check hypothetical delays</button></details><div id="walk-transfer-stress-output" class="stress-output" role="region" aria-label="Hypothetical delay comparison" tabindex="-1" aria-live="polite" hidden></div><div id="walk-transfer-output" aria-live="polite"></div><details id="walk-transfer-manual" class="manual-disclosure"><summary>Choose transfer stops manually</summary><p class="tiny muted">Four distinct stops. Schedule only; temporary.</p><label for="transfer-from-query">Alight at</label><div class="stop-board-search"><input id="transfer-from-query" maxlength="100" autocomplete="off" placeholder="Search alighting stop"><button id="transfer-from-search" type="button" class="secondary">Search</button></div><div id="transfer-from-results" aria-live="polite"></div><label for="transfer-to-query">Board at</label><div class="stop-board-search"><input id="transfer-to-query" maxlength="100" autocomplete="off" placeholder="Search next boarding stop"><button id="transfer-to-search" type="button" class="secondary">Search</button></div><div id="transfer-to-results" aria-live="polite"></div><button id="walk-transfer-check" type="button" class="primary" disabled>Check walking change</button></details></details>
+        <details id="stop-board-panel" class="location-options stop-board-panel">
+          <summary>Bus stop departures</summary><p class="small muted">Choose an exact bus stop for published departures. Check live evidence separately for up to four eligible departures. Live labels expire automatically; no polling or verified arrival times.</p>
+          <form id="stop-board-search-form"><label for="stop-board-query" class="sr-only">Bus stop name</label><div class="stop-board-search"><input id="stop-board-query" maxlength="100" autocomplete="off" placeholder="Search bus stop"><button id="stop-board-search" class="secondary" type="submit">Search</button></div></form>
+          <button id="stop-board-pin" type="button" class="secondary">Find stop near a map point</button>
+          <div id="stop-board-results" aria-live="polite"></div><div id="stop-board-selection" hidden><h3 id="stop-board-name" class="small" tabindex="-1"></h3><div class="button-row"><button type="button" id="stop-board-center" class="secondary">Show stop</button><button type="button" id="stop-board-walk" class="secondary" hidden>Show walking path</button><button type="button" id="stop-board-refresh" class="secondary">Refresh schedule</button><button type="button" id="stop-board-live" class="secondary" disabled>Check live evidence</button></div></div><div id="stop-board-walk-note" aria-live="polite"></div><div id="stop-board-output" role="region" aria-label="Selected stop departures" tabindex="-1" aria-live="polite"></div>
+        </details>
+        <p id="index-help" class="small muted" hidden></p>
+      </div>
+      <div id="search-footer" class="search-footer"><button type="submit" form="plan-form" id="check-button" class="primary check-button">Check journey <span aria-hidden="true">→</span></button></div>
+    </article>
+    <div id="pick-banner" class="floating-panel pick-banner" hidden><span id="pick-banner-text">Choose a map pin.</span><button id="cancel-pick" class="secondary" type="button">Cancel</button></div>
+    <div id="live-info" class="floating-panel live-info" hidden>
+      <button id="live-info-toggle" class="live-info-head" type="button" aria-expanded="false" aria-controls="live-info-content"><span class="dot" aria-hidden="true"></span><strong id="live-info-title">Fetching live observations…</strong><span aria-hidden="true" class="live-chevron">⌄</span></button><div id="live-info-content" hidden>
+      <div id="marker-info" role="region" aria-label="Selected bus observation" tabindex="-1" hidden></div>
+      <div id="live-feed-details">
+      <p id="live-info-body">Observations are not service guarantees.</p>
+      <label class="show-unmatched" hidden><input id="show-unmatched" type="checkbox" disabled> Other and unknown buses are not displayed</label>
+      <p id="marker-visible-count" class="tiny muted"></p><details id="marker-list-details"><summary>Inspect current observations <span id="marker-list-count"></span></summary><p id="live-source-context" class="tiny muted" hidden></p><div id="marker-list" aria-label="Fresh bus observations"></div><div class="marker-pages"><button type="button" id="marker-prev" class="secondary">Previous</button><span id="marker-page-label"></span><button type="button" id="marker-next" class="secondary">Next</button></div></details>
+      </div><p class="small muted">TGSRTC via <a href="https://api.reclaim.city/docs/" target="_blank" rel="noopener noreferrer">reclaim.city</a> · unofficial, community-maintained · no location history</p></div>
+    </div>
+    <div class="map-legend floating-panel" aria-label="Map legend"><span><i class="legend-line legend-shape"></i> GTFS route shape</span><span>Indexed stop markers</span><span><i class="legend-live"></i> Selected route</span></div>
+    <section id="journey-sheet" class="floating-panel journey-sheet" aria-labelledby="journey-title" data-expanded="false">
+      <div class="sheet-head"><span class="sheet-handle" aria-hidden="true"></span><h2 id="journey-title">Plan your trip</h2><button id="expand-sheet" type="button" class="icon-button" aria-controls="sheet-detail" aria-expanded="false" aria-label="Expand journey details"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg></button></div>
+      <div class="sheet-summary" tabindex="0" role="region" aria-label="Journey status and estimate">
+        <p id="journey-caption">Pick two indexed stops to compare a schedule with available community evidence.</p>
+        <div id="journey-summary" aria-live="polite"></div>
+        <label id="journey-choices" hidden>Compare schedules · board → arrive
+          <select id="journey-choice" aria-label="Compare schedules on the map"></select>
+        </label>
+      </div>
+      <div class="sheet-buttons"><button id="view-evidence" class="secondary" type="button" aria-controls="sheet-detail" aria-expanded="false" hidden>View details</button><button id="save-trip-shortcut" class="secondary" type="button" disabled hidden>Save trip</button></div>
+      <div id="sheet-detail" class="sheet-detail" hidden>
+        <section id="decision-output" class="detail-section"></section><div id="decision-change" class="notice" hidden role="status"></div><button id="refresh-evidence" class="secondary" type="button" disabled>Refresh commute evidence</button>
+        <section id="point-stress-output" class="detail-section stress-output" role="region" aria-label="Hypothetical delay comparison" tabindex="-1" aria-live="polite" hidden></section><section id="schedule-output" class="detail-section"></section>
+        <section id="live-output" class="detail-section"></section>
+        <section id="compare-section" class="detail-section"><h3>Compare another mode</h3><p class="small muted">Nearest bus/metro stops only; straight-line distances, not a verified walk. Separate journeys, no mixed-mode transfer.</p><button id="compare-mode" type="button" class="secondary" disabled>Compare nearby stops</button><div id="compare-output" aria-live="polite"></div></section>
+        <section id="memory-output" class="detail-section"></section>
+        <button id="remember-button" type="button" class="secondary" disabled>Recheck and remember observation</button>
+      </div>
+    </section>
+  </section>
+  <section id="saved-panel" class="secondary-page" hidden aria-labelledby="saved-title">
+    <div class="page-heading"><div><p class="eyebrow">Your local preferences</p><h1 id="saved-title" tabindex="-1">Saved trips</h1></div><div class="heading-actions"><button id="back-to-map" class="secondary" type="button">Map</button><button id="settings-saved" class="icon-button settings-button" type="button" aria-label="App settings" title="App settings" aria-haspopup="dialog" aria-controls="settings-dialog"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 3-.5 2.6-2.1 1.2-2.5-.9-2 3.4 2 1.8v2.4l-2 1.8 2 3.4 2.5-.9 2.1 1.2.5 2.6h4l.5-2.6 2.1-1.2 2.5.9 2-3.4-2-1.8v-2.4l2-1.8-2-3.4-2.5.9-2.1-1.2L13 3z" transform="translate(1 0)"/><circle cx="12" cy="12" r="3"/></svg></button></div></div>
+    <p class="page-note">Only trips you explicitly save are stored. No commute, search or raw GPS is stored automatically.</p>
+    <div class="secondary-layout">
+      <section class="surface"><h2>Saved commutes</h2><label for="commute-select">Choose a saved trip</label><select id="commute-select"><option value="">No saved trips</option></select><div id="commute-summary" class="empty">Save a route to start.</div><div class="button-row"><button id="open-commute" type="button" class="primary">Plan this trip</button><button id="forget-button" class="secondary danger" type="button">Forget</button></div>
+      <details id="advisor-panel" class="watch-panel advisor-panel" hidden><summary>Departure-time advisor</summary><p class="small muted">Compare three published schedule samples for this saved Bus + Walk trip and its fixed deadline. No live requests, model or automatic checks.</p><label for="advisor-depart-at">Starting departure (IST)</label><input type="datetime-local" id="advisor-depart-at"><button type="button" id="advisor-compare" class="primary" disabled>Compare departure times</button><div id="advisor-output" aria-live="polite"></div></details>
+      <section id="watch-panel" class="watch-panel" hidden aria-labelledby="watch-title"><div class="watch-heading"><h3 id="watch-title">Commute watch</h3><span id="watch-indicator" class="chip">Off</span></div>
+        <p class="small muted">Checks upcoming saved point trips while this Saved tab stays visible. Up to 30 minutes, or until departure. Community transit evidence only; no background tracking, notifications or automatic memory.</p>
+        <label for="watch-depart-at">Upcoming departure (IST)</label><input id="watch-depart-at" type="datetime-local">
+        <div class="button-row watch-buttons"><button id="watch-start" class="primary" type="button">Start watching</button><button id="watch-stop" class="secondary" type="button" disabled>Stop</button></div>
+        <p id="watch-status" class="small muted" role="status" aria-live="polite">Watch is off. Start to request live evidence.</p><div id="watch-current"></div>
+        <details id="watch-history" class="watch-history" hidden><summary>Decision timeline</summary><p class="tiny muted">Earlier checks are historical, not current service evidence.</p><ol id="watch-timeline"></ol></details>
+      </section>
+      <details id="auto-profile-panel" class="watch-panel auto-profile-panel"><summary>Automatic bus commutes</summary><p class="small muted">Exact-stop saved searches. Check and remember only when you choose. Separate from point-commute watch.</p><button id="auto-profile-refresh" type="button" class="secondary">Refresh profiles</button><label for="auto-profile-select">Choose auto commute</label><select id="auto-profile-select"><option value="">Refresh profiles to load</option></select><div id="auto-profile-summary" aria-live="polite" class="small muted"></div><label for="auto-profile-depart">Check departure (IST)</label><input id="auto-profile-depart" type="datetime-local" disabled><label class="check-label" for="auto-profile-remember"><input id="auto-profile-remember" type="checkbox" disabled> Remember this check locally</label><div class="button-row auto-decision-actions"><button id="auto-profile-check" class="primary" type="button" disabled>Check schedule</button><button id="auto-profile-live" class="secondary" type="button" disabled>Check live evidence</button></div><p class="tiny muted">Live: today, now to two hours ahead. Remember resets after each check.</p><div id="auto-profile-output" aria-live="polite"></div><details id="auto-profile-stress-panel" class="manual-disclosure stress-action" hidden><summary>Hypothetical delays</summary><p class="tiny muted">Schedule-only comparison. Turn off Remember and stop any active watch before checking.</p><button id="auto-profile-stress" type="button" class="secondary" disabled>Check hypothetical delays</button></details><div id="auto-profile-stress-output" class="stress-output" role="region" aria-label="Hypothetical delay comparison" tabindex="-1" aria-live="polite" hidden></div><section id="auto-profile-advisor-panel" class="auto-profile-advisor" aria-label="Saved automatic commute departure comparison" hidden><button id="auto-profile-advisor" class="secondary" type="button" disabled>Compare departure times</button><p class="tiny muted">Three schedule samples from the check departure, with the saved arrival deadline fixed. No live checks or memory.</p><div id="auto-profile-advisor-output" aria-live="polite" aria-atomic="true"></div></section><details id="auto-watch-panel" class="watch-panel auto-watch-panel" hidden><summary>Live commute watch <span id="auto-watch-indicator" class="chip">Off</span></summary><p class="small muted">Checks this selected departure while Saved stays visible. Up to 30 minutes or departure; at least 60 seconds between checks. No background alerts, model or automatic memory.</p><div class="button-row watch-buttons"><button id="auto-watch-start" type="button" class="primary" disabled>Start live watch</button><button id="auto-watch-stop" type="button" class="secondary" disabled>Stop</button></div><p id="auto-watch-status" class="small muted" role="status">Watch is off.</p><div id="auto-watch-current" aria-live="polite"></div></details><div class="button-row auto-decision-actions"><button id="auto-profile-history" type="button" class="secondary" disabled>Remembered checks</button><button id="auto-profile-forget" type="button" class="secondary danger" disabled>Forget profile</button></div><div id="auto-profile-history-output" aria-live="polite"></div><details id="auto-save-details" class="manual-disclosure"><summary>Save current bus stops</summary><form id="auto-save-form" class="auto-save-form"><p id="auto-save-caption" class="small muted"></p><label for="auto-save-name">Auto commute name</label><input id="auto-save-name" maxlength="100" required><label for="auto-save-depart">Preferred departure (IST)</label><input type="time" id="auto-save-depart" required><label for="auto-save-deadline">Arrival deadline (optional, IST)</label><input type="time" id="auto-save-deadline"><button id="auto-save-button" class="primary" type="submit" disabled>Save auto commute</button></form></details></details></section>
+      <section class="surface"><h2>Save current selection</h2><p id="save-selection-caption" class="muted">Select From and To on the map first.</p><form id="save-form"><label for="commute-name">Trip name</label><input id="commute-name" maxlength="100" placeholder="e.g. College"><label for="default-depart">Usual departure (optional, IST)</label><input id="default-depart" type="time"><label id="save-arrive-by-label" for="save-arrive-by" hidden>Arrival deadline (optional, IST)<input id="save-arrive-by" type="time"></label><p id="save-form-note" class="small muted">The chosen mode, exact stops, arrive-by preference and transfer limit are saved.</p><button id="save-button" class="primary" type="submit">Save trip</button></form></section>
+    </div>
+  </section>
+  <section id="agent-panel" class="secondary-page" hidden aria-labelledby="agent-title">
+    <div class="page-heading"><div><p class="eyebrow">Evidence, not guesses</p><h1 id="agent-title" tabindex="-1">Commute assistant</h1></div><button id="settings-agent" class="icon-button settings-button" type="button" aria-label="App settings" title="App settings" aria-haspopup="dialog" aria-controls="settings-dialog"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 3-.5 2.6-2.1 1.2-2.5-.9-2 3.4 2 1.8v2.4l-2 1.8 2 3.4 2.5-.9 2.1 1.2.5 2.6h4l.5-2.6 2.1-1.2 2.5.9 2-3.4-2-1.8v-2.4l2-1.8-2-3.4-2.5.9-2.1-1.2L13 3z" transform="translate(1 0)"/><circle cx="12" cy="12" r="3"/></svg></button></div>
+    <div class="secondary-layout commute-assistant-layout">
+      <section class="surface commute-assistant-primary" aria-labelledby="auto-agent-title">
+        <div class="assistant-heading"><h2 id="auto-agent-title">Saved auto commute</h2><span class="chip">Read only</span></div>
+        <p class="muted assistant-intro">Checks do not save memory.</p>
+        <label for="auto-agent-profile">Commute</label>
+        <div class="assistant-profile-row">
+          <select id="auto-agent-profile" disabled><option value="">Choose a saved auto commute</option></select>
+          <button id="auto-agent-refresh" type="button" class="secondary icon-button" aria-label="Refresh saved auto commutes" title="Refresh saved auto commutes"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M4.6 8a8 8 0 0 1 13.1-2.7L20 8M4 16l2.3 2.7A8 8 0 0 0 19.4 16"/></svg></button>
+        </div>
+        <div id="auto-agent-profile-summary" class="small muted assistant-profile-summary" aria-live="polite">Choose a saved auto commute.</div>
+        <button type="button" id="auto-agent-open-saved" class="secondary" hidden>Open Saved commutes</button>
+        <div class="assistant-fields">
+          <div><label for="auto-agent-focus">Focus</label><select id="auto-agent-focus" aria-describedby="auto-agent-focus-note" disabled><option value="overview">Overview</option><option value="changes">What's changed?</option><option value="history">History</option></select></div>
+          <div id="auto-agent-date-fields"><label for="auto-agent-depart">Departure (IST)</label><input id="auto-agent-depart" type="datetime-local" aria-describedby="auto-agent-depart-readable" disabled><p id="auto-agent-depart-readable" class="tiny muted agent-depart-readout" aria-live="polite" hidden></p></div>
+        </div>
+        <p id="auto-agent-focus-note" class="tiny muted assistant-focus-note">Current schedule check only.</p>
+        <div class="assistant-options">
+          <div id="auto-agent-live-fields"><label class="check-label" for="auto-agent-live"><input id="auto-agent-live" type="checkbox" aria-describedby="auto-agent-live-note" disabled> Include live bus evidence</label><p id="auto-agent-live-note" class="tiny muted">Today: one minute ago to two hours ahead.</p></div>
+          <div><label class="check-label" for="auto-agent-model"><input id="auto-agent-model" type="checkbox" aria-describedby="auto-agent-privacy" disabled> Use Gemini (optional)</label><p id="auto-agent-privacy" class="tiny muted">Gemini receives only aggregate counts and statuses, no names, IDs, dates, places or exact times. Uses API quota.</p><p id="auto-agent-model-indicator" class="tiny muted" aria-live="polite"></p></div>
+        </div>
+        <button id="auto-agent-run" class="primary assistant-run" type="button" disabled>Check commute</button>
+        <div id="auto-agent-output" class="empty assistant-output" role="region" aria-label="Commute answer" tabindex="-1" aria-live="polite">Select a profile to begin. Nothing is remembered automatically.</div>
+      </section>
+      <div class="assistant-secondary">
+      <details class="surface assistant-legacy"><summary>Exact-stop Gemini tools</summary><div class="agent-model-heading"><h2>Ask Gemini (optional)</h2><span id="model-indicator" class="chip">Checking model…</span></div><p class="muted">Ask about an explicitly saved exact-stop trip. Point commutes stay local. This sends the selected exact-stop commute and question to Gemini, uses your API quota, and never runs automatically. Schedule checks work without Gemini.</p><label for="agent-commute">Saved trip</label><select id="agent-commute"><option value="">Select a trip</option></select><label for="agent-depart-at">Departure date and time (IST)</label><input type="datetime-local" id="agent-depart-at"><label class="check-label"><input id="agent-live" type="checkbox"> Include community live evidence in this request</label><label for="ask-question">Optional question</label><input id="ask-question" maxlength="400" placeholder="What should I know about this journey?"><button type="button" id="ask-button" class="primary">Ask Gemini</button><div id="ask-output" aria-live="polite" class="empty">No model request yet.</div></details>
+      <section class="surface"><p class="eyebrow">Clearly separated demonstration</p><h2>Scenario lab</h2><p class="muted">Compare isolated synthetic changes to the deterministic decision. No real positions or trips are implied; nothing is saved.</p><label for="scenario">Choose scenario</label><select id="scenario"><option value="observed">Fresh route observation</option><option value="no_match">No matched route</option><option value="stale">Stale feed</option><option value="cancellation">Provider cancellation</option><option value="metro_advisory">Metro advisory</option><option value="version_mismatch">Static version mismatch</option></select><button id="replay-button" type="button" class="primary">Run simulated scenario</button><div id="replay-output" aria-live="polite" class="empty">No scenario run yet.</div></section>
+      </div>
+    </div>
+  </section>
+  <div class="toast-region"><p id="global-status" class="toast" role="status" hidden></p><p id="global-error" class="toast error" role="alert" hidden></p></div>
+  <nav class="bottom-nav" aria-label="Main navigation">
+    <button type="button" id="live-tab" aria-controls="live-panel" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6Zm6-3v15m6-12v15"/></svg><span>Explore</span></button>
+    <button type="button" id="saved-tab" aria-controls="saved-panel" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4h12v17l-6-4-6 4V4Z"/></svg><span>Saved</span></button>
+    <button type="button" id="agent-tab" aria-controls="agent-panel" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 2 2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4L12 2Z"/></svg><span>Agent</span></button>
+  </nav>
+
+  <dialog id="settings-dialog" class="settings-dialog" aria-labelledby="settings-title" aria-describedby="settings-description">
+    <div class="settings-heading">
+      <div><p class="eyebrow">TransitSense</p><h2 id="settings-title">Settings</h2></div>
+      <button id="settings-close" type="button" class="icon-button" aria-label="Close settings" autofocus><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+    </div>
+    <p id="settings-description">Personalize the app on this device.</p>
+    <label for="theme-select">Appearance</label>
+    <select id="theme-select" aria-describedby="appearance-note"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
+    <p id="appearance-note">Applies across the app. The street map remains light, independently of appearance.</p>
+    <div class="street-preferences">
+      <label class="street-online-row" for="street-online"><input type="checkbox" id="street-online" checked> Prefer online street map</label>
+      <p id="street-map-status" class="street-map-status" role="status" aria-live="polite">Street map loading…</p>
+      <button id="retry-street-map" class="secondary" type="button" disabled>Retry online street map</button>
+      <p class="small muted">Online map requests share the approximate viewport and ordinary connection metadata with OpenFreeMap. Uncheck for bundled local streets only. Searches and live buses remain separate.</p>
+    </div>
+  </dialog>
+</main>
+</body>
+</html>
