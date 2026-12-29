@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.1 · Unreleased, local review
+## 1.0.1 · Journey planning improvements
 
 - Automatic schedule comparison preserves bus and metro stop identity, checks additional directed walking candidates and ranks by total time. Missing access, missing indexes, incomplete searches and missed deadlines have distinct explanations.
 - From/To search, one keyboard-accessible map picker, optional filters under Advanced, a wider collapsible desktop planner and a mobile bottom sheet.
