@@ -19,7 +19,7 @@ class StressUIContract(unittest.TestCase):
         self.assertIn('stress?{...req.payload,stress:true}:req.payload',APP)
         self.assertIn('stress?{...payload,live:false,stress:true}',APP)
         self.assertIn('...(stress?{stress:true}:{})',APP)
-        self.assertIn('if(stress&&(!isAutoPoint()||app.live||remember||forceLive))return',APP)
+        self.assertIn('if(stress&&(selectedMode()!=="auto_point_bus"||app.live||remember||forceLive))return',APP)
         self.assertIn('if(stress&&(!auto||live||app.live))return',APP)
         self.assertIn("if(stress&&(live||$('auto-profile-remember').checked||autoWatch.active||autoWatch.pending>0||watch.active||watch.pending>0))return",APP)
     def test_bounded_outcomes_and_scope_guard(self):

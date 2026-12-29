@@ -50,6 +50,7 @@ scripts/review_source_observation.py
 scripts/setup_pinned.py
 scripts/ui_fixture.py
 scripts/ui_harness.js
+scripts/verify_101_browser.py
 scripts/verify_agent_model.py
 scripts/verify_browser.py
 scripts/verify_installation.py
@@ -113,6 +114,7 @@ tests/test_places.py
 tests/test_point_commutes.py
 tests/test_point_decisions.py
 tests/test_point_evidence_audit.py
+tests/test_recommend.py
 tests/test_release_audit.py
 tests/test_routing.py
 tests/test_same_stop_bus_policy.py

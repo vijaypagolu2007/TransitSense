@@ -50,7 +50,8 @@ class WebUIContractTests(unittest.TestCase):
             "map": "div", "plan-form": "form", "commute-mode": "select",
             "origin-query": "input", "destination-query": "input",
             "search-origin": "button", "search-destination": "button",
-            "pick-origin": "button", "pick-destination": "button",
+            "pick-point": "button", "cancel-pick": "button", "advanced": "details",
+            "chat-dialog": "dialog", "chat-open": "button", "chat-close": "button",
             "coords-origin": "button", "coords-destination": "button",
             "pin-lat": "input", "pin-lon": "input", "depart-at": "input",
             "arrive-by": "input", "max-transfers": "select",
@@ -148,7 +149,11 @@ class WebUIContractTests(unittest.TestCase):
     def test_no_implicit_opt_in_or_hidden_model_gate(self):
         for key in ("live-opt-in",):
             self.assertEqual(self.doc.named(key)[1].get("aria-pressed"), "false")
-        self.assertNotIn("checked", self.doc.named("agent-live")[1])
+        for key in ("street-online", "agent-live", "auto-agent-live", "auto-agent-model"):
+            self.assertNotIn("checked", self.doc.named(key)[1])
+        self.assertEqual(self.doc.named("chat-open")[1]["aria-controls"], "chat-dialog")
+        self.assertEqual(self.doc.named("map-reset")[1]["aria-label"], "Reset map")
+        self.assertIn('getItem("transitsense-street-online")==="true"', self.js)
         self.assertNotIn("satellite", {attrs.get("value") for tag,attrs in self.doc.elements if tag=="option"})
         self.assertIn("X-TransitSense-Token", self.js)
         self.assertRegex(self.js, r"\bfetch\s*\(")
@@ -167,7 +172,7 @@ class WebUIContractTests(unittest.TestCase):
         actions = set(re.findall(r'\bapi\(\s*["\']([^"\']+)["\']', self.js))
         actions.update(re.findall(r'\bendpoint\s*:\s*["\']([^"\']+)["\']', self.js))
         self.assertTrue({"state", "search", "save", "forget", "check", "ask", "replay",
-                         "plan", "nearby", "map-snapshot", "places", "multimodal", "save-point-commute",
+                         "plan", "recommend", "nearby", "map-snapshot", "places", "multimodal", "save-point-commute",
                          "check-point-commute", "point-history", "forget-point-commute",
                          "watch-start", "watch-refresh", "watch-stop", "stop-board"} <= actions, actions)
         values = {attrs.get("value") for tag, attrs in self.doc.elements if tag == "option"}

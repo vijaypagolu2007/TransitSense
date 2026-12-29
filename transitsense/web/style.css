@@ -947,3 +947,117 @@ summary{font-size:.82rem;line-height:1.3;color:var(--muted);padding:11px 0}
 
 /* Explicit schedule stress comparison within existing details, not a map overlay. */
 .stress-action button{width:100%;min-height:44px;white-space:normal;overflow-wrap:anywhere}.stress-action p{margin:5px 0 8px}.stress-output{min-width:0;margin:8px 0;overflow-wrap:anywhere}.stress-output h3{font-size:1rem;margin:6px 0}.stress-output p{margin:5px 0}.stress-output:focus-visible{outline:2px solid var(--blue);outline-offset:-2px;border-radius:8px}.stress-scenarios{list-style:none;margin:8px 0;padding:0}.stress-scenario{padding:8px 0;border-top:1px solid var(--line);min-width:0}.stress-scenario header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 8px}.stress-scenario header strong,.stress-scenario header span{overflow-wrap:anywhere}.stress-scenario p{margin:5px 0;font-size:.8rem}.stress-scenario .stress-late{font-weight:650}.stress-scenario .tiny{font-size:.75rem}
+
+/* 1.0.1 • Keep the route inputs, action and navigation in reach. */
+:root{font-size:100%;--panel-glass:var(--panel);--blue:#1058bf;--blue-soft:#eaf2ff}
+:root[data-theme="dark"]{
+  --bg:#272c31;--panel:#30363c;--panel-soft:#3b434b;--panel-glass:var(--panel);
+  --muted:#c4ced8;--blue:#a2caff;--blue-soft:#374e69;--line:#535f6a
+}
+#search-panel{width:clamp(380px,40vw,430px);max-height:calc(100% - var(--edge) - var(--map-credit-clearance,32px));border-radius:20px}
+#search-panel .brand-row{padding:12px 14px}
+#search-panel .brand small{font-size:.78rem}
+#search-body:focus-visible{outline:2px solid var(--blue);outline-offset:-3px}
+#search-body .route-field:focus-within{box-shadow:inset 0 0 0 2px var(--blue);border-radius:10px;background:var(--panel)}
+#search-body .route-field input:focus-visible{outline:none}
+#search-body .route-field label{font-size:.85rem;min-width:2.25rem}
+#search-body .route-field input::placeholder{font-size:.94rem}
+#search-body .pin-row{padding:3px 0}
+#pick-point{font-size:.91rem;text-align:left;padding-inline:10px;flex:0 1 auto}
+#pick-point::before{content:"";display:inline-block;width:10px;height:10px;margin-right:10px;border:2px solid;border-radius:50% 50% 50% 0;transform:rotate(-45deg)}
+#swap-stops{height:44px}
+#search-body summary,.schedule-status .mode-indicator,#selection-summary{font-size:.89rem;line-height:1.4}
+.schedule-status{display:flex;align-items:center;gap:8px;background:var(--panel-soft);border-radius:12px;padding-left:12px}
+#advanced .mode-row{display:flex;align-items:stretch;flex-direction:column;gap:6px;font-size:.9rem}
+#advanced .mode-row select{width:100%!important;max-width:100%;min-height:44px;text-overflow:ellipsis}
+#advanced label{font-size:.88rem}
+#advanced .coordinate-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+#advanced input,#advanced label,.option-grid>*{min-width:0}
+#journey-sheet .sheet-summary #journey-caption{max-height:none;overflow:visible}
+#journey-sheet #journey-summary p,#journey-sheet #journey-caption{font-size:.9rem;line-height:1.4}
+#journey-sheet #journey-summary .summary-estimate{font-size:1.06rem;font-weight:700}
+#journey-sheet .sheet-summary,#journey-sheet .sheet-detail{overflow-wrap:anywhere}
+#journey-sheet .sheet-summary:focus-visible{outline:2px solid var(--blue);outline-offset:-3px}
+.option-comparison{padding-left:1.5em}
+.option-comparison li{padding-block:5px}
+#journey-sheet .record .tiny,#chat-dialog .tiny{font-size:.83rem}
+#activity-summary h3,#agent-panel .surface>h3{margin-top:1.25rem}
+#activity-summary button{display:block;margin:12px 0}
+#agent-panel .secondary-layout>*{min-width:0}
+.bottom-nav{padding-right:calc(72px + var(--safe-area-right));padding-left:calc(72px + var(--safe-area-left))}
+#chat-open{position:absolute;z-index:7;display:grid;place-items:center;right:calc(14px + var(--safe-area-right));bottom:calc(9px + var(--safe-area-bottom));width:50px;height:50px;min-height:44px;border-radius:50%;color:white;background:#1557b0;box-shadow:0 3px 10px #143b703d}
+#chat-open:hover{background:#104583}
+#chat-open:focus-visible{outline-color:white}
+#chat-dialog{
+  width:min(460px,100%);max-width:100%;height:100dvh;max-height:100dvh;
+  margin:0 0 0 auto;padding:0 16px calc(16px + var(--safe-area-bottom));
+  background:var(--panel-soft);color:var(--text);border:0;
+  overflow:auto;overflow-wrap:anywhere;overscroll-behavior:contain;box-shadow:var(--shadow)
+}
+#chat-dialog::backdrop{background:#12243861}
+#chat-dialog .settings-heading{flex:none;background:var(--panel-soft);padding:calc(10px + var(--safe-area-top)) 0 10px;display:flex;justify-content:space-between;align-items:center}
+#chat-close{font-size:1.75rem;background:var(--panel)}
+#chat-dialog .commute-assistant-layout,#chat-dialog .assistant-fields{grid-template-columns:minmax(0,1fr);margin-top:0;gap:12px}
+#chat-dialog .assistant-profile-row{grid-template-columns:minmax(0,1fr) auto}
+#auto-agent-refresh svg{display:none}
+#chat-dialog .surface{padding:16px}
+#chat-dialog[open]{display:flex;flex-direction:column;overflow:hidden}
+#chat-dialog .commute-assistant-layout{min-height:0;overflow:auto;overscroll-behavior:contain;scroll-padding:8px;padding-bottom:12px}
+#chat-status{overflow:auto;max-height:20dvh}
+#chat-dialog .answer,#chat-dialog .assistant-result{padding:14px;background:var(--blue-soft);border-radius:14px 14px 14px 3px;line-height:1.55}
+#chat-dialog .assistant-result .assistant-arrival{background:var(--panel)}
+#chat-dialog :is(input,select,button){min-width:0;max-width:100%}
+#chat-dialog :is(.icon-button,#auto-agent-refresh){min-width:44px}
+#chat-dialog .assistant-output:empty{display:none}
+@media(max-width:840px){
+  .bottom-nav{padding-inline:var(--safe-area-left) calc(60px + var(--safe-area-right))}
+  #chat-open{width:44px;height:44px;bottom:calc(11px + var(--safe-area-bottom));right:calc(9px + var(--safe-area-right))}
+  .map-workspace #search-panel:not([data-collapsed="true"]){
+    width:calc(100% - 2 * var(--edge));max-width:480px;top:auto;
+    bottom:var(--map-credit-clearance,32px);max-height:min(70%,calc(100% - var(--map-credit-clearance,32px) - 66px))
+  }
+  #live-panel:has(#search-panel:not([data-collapsed="true"])) #settings-live{right:var(--edge);top:var(--edge)}
+  #live-panel:has(#search-panel:not([data-collapsed="true"])) .floating-toolbar{
+    top:var(--edge);right:calc(var(--edge) + 54px);bottom:auto;left:auto;width:auto
+  }
+  #search-panel[data-collapsed="true"]{width:max-content}
+  #search-panel[data-collapsed="true"] .brand-row{padding:3px 6px}
+  #search-panel:not([data-collapsed="true"]) .brand-row{padding:7px 12px}
+  #search-body .route-field{gap:6px;padding-left:9px}
+  #search-body .route-field input{min-width:0}
+  .map-workspace #search-panel:not([data-collapsed="true"]) .search-body{padding-bottom:4px}
+}
+@media(max-width:540px){
+  #search-body .route-field label{min-width:0}
+  #search-body .route-field .route-point{display:none}
+  #search-panel .brand-icon{display:none}
+  #search-panel .brand{font-size:1.08rem}
+  #search-panel .brand small{display:none}
+  .bottom-nav button{font-size:.76rem}
+  #chat-dialog{padding-inline:10px}
+  #chat-dialog .surface{padding:12px}
+  #chat-dialog .assistant-profile-row{grid-template-columns:minmax(0,1fr)}
+  #advanced .coordinate-fields{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-height:540px){
+  .map-workspace #search-panel:not([data-collapsed="true"]){max-height:calc(100% - var(--map-credit-clearance,32px) - 60px)}
+  #search-panel:not([data-collapsed="true"]) .brand-row{padding-block:2px}
+  #search-panel .brand small{display:none}
+  #search-panel .brand{font-size:1rem}
+  #search-panel .search-footer{padding-block:4px}
+  #chat-dialog .settings-heading{padding-block:3px}
+  #chat-title{font-size:1.1rem}
+  #chat-open{height:44px;width:44px;bottom:calc(6px + var(--safe-area-bottom))}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}
+}
+
+#chat-dialog #auto-agent-output.empty{padding:14px;background:var(--blue-soft);color:var(--text);border-radius:14px 14px 14px 3px}
+@media(min-width:841px){
+  .map-workspace{--journey-sheet-expanded-max-height:calc(100% - var(--map-credit-clearance,32px) - 110px)}
+  #search-panel[data-collapsed="true"]{width:max-content}
+}
+@media(max-width:840px){
+  .map-workspace:has(#journey-sheet:not([hidden])[data-expanded="true"]) .map-actions{display:none}
+}

@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 from ui_fixture import fixture_service,server_context
-from verify_browser import (start_page,choose_stop,wait_action,route_visible,
+from verify_browser import (start_page,select_journey_type,choose_stop,wait_action,route_visible,
                             no_overflow,toolbar_visible,map_credit_visible,
                             street_integrity,theme)
 
@@ -15,6 +15,7 @@ def run(browser,output,width,height,shaped):
         ctx,page,traffic,attempted,errors=start_page(browser,origin,(width,height))
         try:
             theme(page,'dark' if width<500 else 'light')
+            select_journey_type(page, 'bus')
             choose_stop(page,'destination','Gamma')
             page.locator('#search-kind').select_option('places')
             assert page.locator('#origin-query').get_attribute('placeholder')=='Search named place'

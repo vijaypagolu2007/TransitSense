@@ -16,7 +16,11 @@ TransitSense runs on one computer. The browser sends an action to a local Python
 
 ### Why two similar journeys can differ
 
-**Bus + Walk (auto)** begins with two points and is temporary and schedule-only. It considers direct trips and a single walking change between bus stops. It checks up to three stop pairs and 24 graph routes with a soft 15-second budget. A cap may leave feasible options undiscovered. The original points stay fixed. Endpoint gaps count toward time but are left out of the drawn walking path.
+**Automatic** sends a local, schedule-only `recommend` request. Literal catalog lookup can include metro; older clients retain their existing bus/place response. A selected stop ID must match its indexed coordinate and mode. A different stop at the same coordinate cannot silently replace it. Without a graph only exact coordinates are eligible. With a graph, directed walks may reach other stops. The schedule pass shortlists up to 30 directional stops within 1.8 km per mode and endpoint, allows eight path attempts per side per mode, and keeps up to five proven candidates. Its limits are 36 schedule checks, 40 walk checks and a soft eight seconds. Direct transit, same-stop bus changes and privately configured bus–metro changes share that budget.
+
+When bus, walking and changes are enabled, a separate bus pass can also contribute direct and different-stop transfer options. Results are deduplicated by dated leg identity. Up to six options favor distinct mode/change patterns. Ranking uses latest estimated arrival minus requested departure, then fewer changes and less walking. Only an option meeting the deadline at its latest bound can be recommended. Coverage limits are reported even when an option succeeds. No search is exhaustive.
+
+**Bus + walk · delay tests** begins with two points and is temporary and schedule-only. It considers direct trips and a single walking change between bus stops. It checks up to three stop pairs and 24 graph routes with a soft 15-second budget. A cap may leave feasible options undiscovered. The original points stay fixed. Endpoint gaps count toward time but are left out of the drawn walking path.
 
 **Automatic bus commutes** begin with exact selected bus stops. They support saved searches, deliberate live checks, remembered summaries and an assistant scoped to one revision. Mixed-mode point journeys have separate rules and need both schedules and a walking graph. A stop board instead asks which services depart one specific stop.
 

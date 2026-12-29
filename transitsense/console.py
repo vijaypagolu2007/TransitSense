@@ -9,7 +9,7 @@ return only fresh, identity-free coordinate observations for local use.
 """
 from __future__ import annotations
 
-from contextlib import closing, nullcontext
+from contextlib import closing, nullcontext, ExitStack
 from datetime import datetime, time as wall_time, timedelta
 from pathlib import Path
 from threading import Lock, RLock
@@ -563,8 +563,9 @@ class ConsoleService:
         return {"status": "ok", "candidates": candidates, "note": places.PLACE_SEARCH_NOTE}
 
     def _point_catalog(self, payload):
-        """Optional local public-place and exact indexed bus-stop data only."""
-        _fields(payload, {"query"}, {"limit", "suggestions"})
+        """Literal transit-stop lookup; fuzzy suggestions remain places and buses only."""
+        _fields(payload, {"query"}, {"limit", "suggestions", "include_metro"})
+        include_metro = _boolean(payload, "include_metro")
         query = _text(payload["query"], "point query", 120, allow_blank=True)
         limit = payload.get("limit", 10)
         suggestions = payload.get("suggestions", False)
@@ -578,6 +579,18 @@ class ConsoleService:
             normalized = places._validated_query(query, limit)
         except ValueError:
             raise BadRequest("Enter a valid public place or bus stop name.") from None
+        if include_metro and not suggestions:
+            from . import point_catalog
+
+            def search(query, limit, **kwargs):
+                if len(normalized) >= 2:
+                    try:
+                        with closing(self._index("metro")) as metro:
+                            return point_catalog.search(query, limit, include_metro=True, metro_conn=metro, **kwargs)
+                    except Unavailable:
+                        pass
+                return point_catalog.search(query, limit, include_metro=True, **kwargs)
+
         # No schedule file or gazetteer is opened for a too-short query.
         if len(normalized) < 2:
             return search(query, limit)
@@ -636,26 +649,23 @@ class ConsoleService:
                 # Missing/busy/changed bus index is independent of the gazetteer.
                 return search(query, limit)
 
-    def _auto_point_bus(self, payload):
-        """Explicit schedule-only point planning; no model, live, save or watch."""
-        from .walking import WalkingGraph
-        from .point_bus_auto import plan, MAX_SCREEN_CANDIDATES, MAX_SNAP_PROBES, MAX_GRAPH_CALLS, MAX_PAIR_CHECKS
-        from .walk_to_stops import _digest
-        _fields(payload, {"origin", "destination", "depart_at"},
-                {"arrive_by", "allow_transfer", "snap_screening", "stress"})
-        allow_transfer = _boolean(payload, "allow_transfer", False)
-        snap_screening = _boolean(payload, "snap_screening", False)
-        stress_requested = _boolean(payload, "stress", False)
-
+    @staticmethod
+    def _point_inputs(payload, *, automatic=False):
         def point(value):
-            _fields(value, {"lat", "lon"}, {"name"})
+            _fields(value, {"lat", "lon"}, {"name", "stop_id", "metro_stop_id"} if automatic else {"name"})
             lat, lon = value["lat"], value["lon"]
             if not map_geometry.inside_bbox(lat, lon):
                 raise BadRequest("Choose a point within the Hyderabad demonstration area.")
             name = _text(value.get("name", "Map point"), "point name", 160).strip()
             if any(ch in "<>" for ch in name):
                 raise BadRequest("Invalid point name.")
-            return {"lat": float(lat), "lon": float(lon), "name": name}
+            point = {"lat": float(lat), "lon": float(lon), "name": name}
+            if "stop_id" in value and "metro_stop_id" in value:
+                raise BadRequest("Choose one exact bus or metro stop per endpoint.")
+            for key, mode in (("stop_id", "bus"), ("metro_stop_id", "metro")):
+                if key in value:
+                    point[key] = _text(value[key], mode + " stop ID")
+            return point
 
         origin, destination = point(payload["origin"]), point(payload["destination"])
         if (origin["lat"], origin["lon"]) == (destination["lat"], destination["lon"]):
@@ -672,28 +682,123 @@ class ConsoleService:
         if deadline is not None and not timedelta(0) < deadline - depart <= timedelta(hours=24):
             raise BadRequest("Arrival deadline must be later and within one day.")
 
-        def source_signature():
-            rows = []
-            for file in (self.index_dir / "bus.sqlite3", self.walk_dir / "walk.sqlite3",
-                         self.shape_dir / "bus-shapes.sqlite3"):
-                # Static indexes must be quiescent. WAL/rollback journal
-                # changes can evade the main file's stat. Do not pin -shm,
-                # which may change from reader activity alone.
-                for suffix in ("-wal", "-journal"):
-                    journal = file.with_name(file.name + suffix)
-                    try:
-                        journal.stat()
-                    except FileNotFoundError:
-                        pass
-                    else:
-                        raise Unavailable("Local transit source has an active journal; close writers and retry.")
-                try:
-                    st = file.stat()
-                    rows.append((st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns))
-                except FileNotFoundError:
-                    rows.append(None)
-            return tuple(rows)
+        return origin, destination, depart, deadline
 
+    def _point_sources(self, automatic=False):
+        rows = []
+        files = [self.index_dir / "bus.sqlite3", self.walk_dir / "walk.sqlite3",
+                 self.shape_dir / "bus-shapes.sqlite3"]
+        if automatic:
+            from .multimodal import INTERCHANGE_FILE
+            files.extend((self.index_dir / "metro.sqlite3", self.shape_dir / "metro-shapes.sqlite3", INTERCHANGE_FILE))
+        for file in files:
+            # Static indexes must be quiescent. WAL/rollback journal
+            # changes can evade the main file's stat. Do not pin -shm,
+            # which may change from reader activity alone.
+            for suffix in ("-wal", "-journal"):
+                journal = file.with_name(file.name + suffix)
+                try:
+                    journal.stat()
+                except FileNotFoundError:
+                    pass
+                else:
+                    raise Unavailable("Local transit source has an active journal; close writers and retry.")
+            try:
+                st = file.stat()
+                rows.append((st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns))
+            except FileNotFoundError:
+                rows.append(None)
+        return tuple(rows)
+
+    def _recommend(self, payload):
+        """Compare available local schedules; no model, live or memory operations."""
+        from . import multimodal
+        from .walking import WalkingGraph
+        from .walk_to_stops import _digest
+        from .bus_walk_transfer_policy import get_stop
+        _fields(payload, {"origin", "destination", "depart_at"},
+                {"arrive_by", "allow_transfer", "snap_screening", "transport"})
+        transport = _mode(payload["transport"]) if "transport" in payload else None
+        allow = _boolean(payload, "allow_transfer", True)
+        screening = _boolean(payload, "snap_screening", True)
+        origin, destination, depart, deadline = self._point_inputs(payload, automatic=True)
+        before = self._point_sources(True)
+        graph = WalkingGraph(self.walk_dir)
+        digest = _digest(graph)
+        if not digest:
+            graph = None
+        with ExitStack() as stack:
+            conns = {}
+            notes = []
+            for mode in ("bus", "metro"):
+                try:
+                    conns[mode] = stack.enter_context(closing(self._index(mode)))
+                except Unavailable:
+                    notes.append(mode.capitalize() + " disabled: local schedule unavailable.")
+            if not conns:
+                raise Unavailable("No local schedule is available. Build or restore a bus or metro index.")
+            bus = conns.get("bus")
+            for point in (origin, destination):
+                for key, mode in (("stop_id", "bus"), ("metro_stop_id", "metro")):
+                    if key not in point:
+                        continue
+                    stop = get_stop(conns[mode], point[key]) if mode in conns else None
+                    if not stop or any(point[k] != stop[k] for k in ("lat", "lon")):
+                        raise BadRequest(f"The selected {mode} stop no longer matches the index. Search again or pick a map point.")
+            if graph is None:
+                notes.append("Walking index unavailable. Only exact indexed coordinates can be compared.")
+            # The other index may validate a chosen endpoint, but must
+            # never supply a transit leg when the user filtered it out.
+            if transport:
+                if transport not in conns:
+                    raise Unavailable("The requested transport schedule is unavailable. Choose another filter.")
+                conns = {transport: conns[transport]}
+                bus = conns.get("bus")
+                notes.append(f"Transport filter: {transport} only.")
+            result = multimodal.plan_multimodal(bus, conns.get("metro"), graph, origin, destination,
+                                                depart, deadline, limit=6, automatic=True, bus_transfers=int(allow))
+            if result["status"] not in ("ok", "no_route"):
+                raise Unavailable("Local schedule or walking data could not be verified. Check the indexes.")
+            for journey in result["journeys"]:
+                for leg in journey["legs"]:
+                    mode = leg["mode"]
+                    _add_names(conns[mode], {"legs": [leg], "evidence": result["evidence"][mode]}, self.shape_dir)
+            # Different-stop bus changes require the stricter, independently
+            # verified pedestrian transfer planner. Never infer a transfer by proximity.
+            if bus is not None and graph is not None and allow:
+                request = {"depart_at": payload["depart_at"], "allow_transfer": True,
+                           "snap_screening": screening, "arrive_by": payload.get("arrive_by")}
+                for side in ("origin", "destination"):
+                    request[side] = {k: v for k, v in payload[side].items() if k not in ("stop_id", "metro_stop_id")}
+                extra = self._auto_point_bus(request)
+                cov = result["coverage"]
+                cov["walking_changes"] = extra["coverage"]
+                if extra["coverage"]["search_truncated"] or extra["status"] == "unavailable":
+                    cov["search_truncated"] = True
+                for journey in extra["journeys"]:
+                    if any(w["type"] == "exact_indexed_stop" and
+                           ("metro_stop_id" in p or ("stop_id" in p and p["stop_id"] != w["evidence"]["stop_id"]))
+                           for p, w in ((origin, journey["walks"][0]), (destination, journey["walks"][-1]))):
+                        continue
+                    result["journeys"].append(journey)
+            if self._point_sources(True) != before or _digest(graph) != digest:
+                raise Unavailable("Local sources changed. Search again with the updated indexes.")
+            result["notes"].extend(notes)
+            return multimodal.recommendation(result, depart, deadline, allow, graph is not None)
+
+    def _auto_point_bus(self, payload):
+        """Explicit schedule-only point planning; no model, live, save or watch."""
+        from .walking import WalkingGraph
+        from .point_bus_auto import plan, MAX_SCREEN_CANDIDATES, MAX_SNAP_PROBES, MAX_GRAPH_CALLS, MAX_PAIR_CHECKS
+        from .walk_to_stops import _digest
+        _fields(payload, {"origin", "destination", "depart_at"},
+                {"arrive_by", "allow_transfer", "snap_screening", "stress"})
+        allow_transfer = _boolean(payload, "allow_transfer", False)
+        snap_screening = _boolean(payload, "snap_screening", False)
+        stress_requested = _boolean(payload, "stress", False)
+
+        origin, destination, depart, deadline = self._point_inputs(payload)
+        source_signature = self._point_sources
         before = source_signature()
         graph = WalkingGraph(self.walk_dir)
         graph_sha = _digest(graph)
@@ -2079,7 +2184,7 @@ class ConsoleService:
     def dispatch(self, action, payload):
         """Perform one explicitly selected action; no hidden network polling."""
         self._purge()
-        handlers = {"search": self._search, "save": self._save, "forget": self._forget,
+        handlers = {"recommend": self._recommend, "search": self._search, "save": self._save, "forget": self._forget,
                     "check": self._check, "ask": self._ask, "replay": self._replay,
                     "plan": self._plan, "multimodal": self._multimodal, "nearby": self._nearby, "nearby-walk":self._nearby_walk, "bus-walk-transfer":self._bus_walk_transfer,"auto-bus-walk-transfer":self._auto_bus_walk_transfer,"auto-bus-decision":self._auto_bus_decision,"save-auto-commute":self._save_auto_commute,"list-auto-commutes":self._list_auto_commutes,"check-auto-commute":self._check_auto_commute,"auto-commute-history":self._auto_commute_history,"auto-commute-agent":self._auto_commute_agent,"auto-watch-start":self._auto_watch_start,"auto-watch-refresh":self._auto_watch_refresh,"auto-watch-status":self._auto_watch_status,"auto-watch-stop":self._auto_watch_stop,"auto-departure-advisor":self._auto_departure_advisor,"forget-auto-commute":self._forget_auto_commute, "places": self._places, "point-catalog": self._point_catalog, "auto-point-bus": self._auto_point_bus, "map-snapshot": self._map_snapshot,
                     "save-point-commute":self._save_point_commute,"check-point-commute":self._check_point_commute,

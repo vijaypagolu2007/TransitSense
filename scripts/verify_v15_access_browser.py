@@ -6,7 +6,7 @@ No external or real provider/model calls. No implicit memory.
 from pathlib import Path
 import argparse
 from ui_fixture import server_context
-from verify_browser import start_page,no_overflow,navbar_visible,map_credit_visible,touch_targets,wait_action
+from verify_browser import select_journey_type, start_page,no_overflow,navbar_visible,map_credit_visible,touch_targets,wait_action
 from test_v15_access_qa import access_fixture,LANDMARKS
 
 
@@ -17,7 +17,7 @@ def run(browser,out,size):
         posted=[]
         page.on('request',lambda r:posted.append((r.url.split('/api/')[-1],r.post_data_json)) if r.method=='POST' and '/api/' in r.url else None)
         try:
-            page.locator('#commute-mode').select_option('multimodal')
+            select_journey_type(page, 'multimodal')
             for side,name in [('origin','Fixture West Hall'),('destination','Fixture East Hall')]:
                 page.locator('#'+side+'-query').fill(name)
                 result=wait_action(page,'#search-'+side,'places')

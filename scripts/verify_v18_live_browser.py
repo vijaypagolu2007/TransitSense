@@ -2,7 +2,7 @@
 from pathlib import Path
 import argparse
 from ui_fixture import server_context
-from verify_browser import start_page,wait_action,no_overflow,navbar_visible,map_credit_visible
+from verify_browser import select_journey_type, start_page,wait_action,no_overflow,navbar_visible,map_credit_visible
 from verify_v11_browser import select_coordinate
 from test_v16_transfer_qa import transfer_fixture,verify_journey
 from test_v18_integration import provider_snapshot,observation
@@ -17,7 +17,7 @@ def run(browser,out,size):
         page.on('request',lambda r:posted.append((r.url.split('/api/')[-1],r.post_data_json)) if r.method=='POST' and '/api/' in r.url else None)
         try:
             assert page.locator('#live-opt-in').is_disabled() and not calls
-            page.locator('#commute-mode').select_option('multimodal')
+            select_journey_type(page, 'multimodal')
             select_coordinate(page,'origin',f.origin);select_coordinate(page,'destination',f.destination)
             if page.locator('.location-options:not(#stop-board-panel)').get_attribute('open') is not None:page.locator('.location-options:not(#stop-board-panel) summary').click()
             page.locator('#trip-options summary').click()

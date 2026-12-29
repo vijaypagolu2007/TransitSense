@@ -14,7 +14,10 @@ class PointUIContract(unittest.TestCase):
 
     def test_one_explicit_mode_separate_typed_local_lookup(self):
         self.assertEqual(self.html.count('value="auto_point_bus"'),1)
-        self.assertIn('Bus + Walk (auto)', self.html)
+        self.assertIn('Bus + walk · delay tests', self.html)
+        self.assertIn('value="recommend" selected', self.html)
+        self.assertNotIn('id="pick-origin"', self.html)
+        self.assertNotIn('id="pick-destination"', self.html)
         self.assertEqual(self.js.count('api("point-catalog",'),1)
         self.assertIn('if(kind==="catalog")',self.js)
         self.assertIn('["public_place","indexed_bus_stop"]',self.js)

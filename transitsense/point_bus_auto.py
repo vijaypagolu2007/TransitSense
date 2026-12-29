@@ -56,6 +56,7 @@ class _Budget:
     def __init__(self):
         self.begin = monotonic()
         self.reasons = []
+        self.shortlists = {}
         self.graph_calls = 0
         self.proof_checks = 0
         self.nested_graph_checks = 0
@@ -131,7 +132,7 @@ class _BudgetGraph:
         return result
 
 
-def _shortlist(conn, point, direction, budget, snap_screening=False):
+def _shortlist(conn, point, direction, budget, snap_screening=False, *, include_headways=False):
     """Directional exact indexed stop shortlist, not geometrically nearest alone."""
     if direction == 'access':
         gate = ('a.departure IS NOT NULL AND a.departure>=0 AND COALESCE(a.pickup_type,0)=0 '
@@ -149,7 +150,7 @@ def _shortlist(conn, point, direction, budget, snap_screening=False):
            'AND s.lat BETWEEN ? AND ? AND s.lon BETWEEN ? AND ? AND EXISTS('
            'SELECT 1 FROM stop_times a JOIN trips t ON t.trip_id=a.trip_id '
            'JOIN routes r ON r.route_id=t.route_id WHERE a.stop_id=s.stop_id AND '
-           'NOT EXISTS(SELECT 1 FROM frequencies f WHERE f.trip_id=t.trip_id) AND ' + gate +
+           + ('' if include_headways else 'NOT EXISTS(SELECT 1 FROM frequencies f WHERE f.trip_id=t.trip_id) AND ') + gate +
            ') ORDER BY s.stop_id LIMIT ?')
     rows = conn.execute(sql, (point['lat']-dy, point['lat']+dy, point['lon']-dx,
                               point['lon']+dx, MAX_SQL_STOPS+1)).fetchall()
@@ -184,6 +185,7 @@ def _geometry_exact(path, a, b, proof, maximum):
 def _endpoints(conn, graph, point, direction, digest, budget, snap_screening=False):
     candidates = []
     pending = _shortlist(conn, point, direction, budget, snap_screening)
+    budget.shortlists[direction] = len(pending)
     eligible=0
     for sid in pending:
         if not budget.allow():
@@ -383,7 +385,7 @@ def plan(conn,graph,origin,destination,depart,deadline=None,*,allow_transfer=Tru
                 'arrive_by':by.isoformat() if by else None,'evidence':{'bus':meta} if meta else {},'walk_graph_sha256':digest,
                 'network':'bus_only','allow_transfer':allow_transfer,'timing_scope':'published_schedule_and_mapped_walk_estimates',
                 'live_requested':False,'live_status':'not_evaluated','live_evidence':{'status':'not_evaluated','legs':[]},
-                'saved_profile':False,'coverage':{**coverage,'pair_checks':budget.pair_checks,'graph_calls':budget.graph_calls,
+                'saved_profile':False,'coverage':{**coverage,'directional_shortlists':budget.shortlists,'pair_checks':budget.pair_checks,'graph_calls':budget.graph_calls,
                   'search_truncated':bool(budget.reasons),'truncation_reasons':list(budget.reasons),
                   'graph_route_calls':budget.graph_calls,'independent_directed_proof_checks':budget.proof_checks,
                   'nested_transfer_graph_checks':budget.nested_graph_checks,
@@ -493,6 +495,18 @@ def plan(conn,graph,origin,destination,depart,deadline=None,*,allow_transfer=Tru
         selected=sorted(selected[:LIMIT],key=_rank)
         if selected:
             return answer('ok',selected)
-        return answer('partial_no_option' if budget.reasons else 'no_route',reason='No supported journey found in the bounded search; other mapped paths or scheduled journeys may exist.')
+        if not access or not egress:
+            side = 'starting point' if not access else 'destination'
+            direction = 'access' if not access else 'egress'
+            reason = ('No eligible indexed bus stop was found near the ' if not budget.shortlists.get(direction)
+                      else 'No directed pedestrian path or exact indexed stop was confirmed at the ')
+            reason += side + '. Choose a mapped access point or an exact stop.'
+        elif not through and not allow_transfer:
+            reason = 'No direct trip connects the checked stop IDs in this direction. Try enabling changes or choose different stops.'
+        else:
+            reason = 'No qualifying departure or permitted connection was confirmed in the next 24 hours. Try a different date or departure time.'
+        if budget.reasons:
+            reason = 'Search incomplete; other journeys may exist. ' + reason
+        return answer('partial_no_option' if budget.reasons else 'no_route',reason=reason)
     except (OSError,sqlite3.Error,ValueError,TypeError,KeyError,RuntimeError,AttributeError,OverflowError,IndexError):
         return answer('unavailable',reason='Local schedule or mapped walking proof could not be completed.')

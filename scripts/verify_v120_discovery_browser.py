@@ -4,7 +4,7 @@ from pathlib import Path
 import argparse
 import json
 from ui_fixture import server_context
-from verify_browser import start_page, wait_action, no_overflow, navbar_visible, map_credit_visible
+from verify_browser import start_page,select_journey_type, wait_action, no_overflow, navbar_visible, map_credit_visible
 from test_v120_discovery_api import discovery_fixture
 
 
@@ -25,7 +25,7 @@ def check(browser,out,size,scheme):
         root=page.locator("#search-results")
         check_button=root.get_by_role("button",name="Check possible spellings")
         try:
-            page.locator("#commute-mode").select_option("auto_point_bus")
+            select_journey_type(page, "auto_point_bus")
             reply=search(page,"Harbour Gardne")
             assert reply["candidates"]==[] and "suggestions" not in reply
             assert check_button.is_visible() and requests==[{"query":"Harbour Gardne","limit":8}],requests

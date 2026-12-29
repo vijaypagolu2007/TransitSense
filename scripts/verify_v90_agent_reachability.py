@@ -9,9 +9,9 @@ import json
 import argparse
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT/'scripts'),str(ROOT/'tests'),str(ROOT)]
-from verify_v80_agent_browser import service,open_agent,answer,PROFILE
+from verify_v80_agent_browser import service,open_agent,answer,PROFILE,check_drawer
 from ui_fixture import server_context
-from verify_browser import start_page,no_overflow,navbar_visible
+from verify_browser import start_page
 from playwright.sync_api import sync_playwright
 
 def check(browser,size,scale,scheme,out):
@@ -21,8 +21,8 @@ def check(browser,size,scale,scheme,out):
         try:
             open_agent(page)
             if scale==200:
-                page.evaluate("""()=>{const s=[...document.styleSheets].find(x=>x.href&&x.href.endsWith('/style.css'));s.insertRule(':root{font-size:30px!important}',s.cssRules.length);}""")
-            no_overflow(page,stem);navbar_visible(page,stem)
+                page.evaluate("""()=>{const s=[...document.styleSheets].find(x=>x.href&&x.href.endsWith('/style.css'));s.insertRule(':root{font-size:32px!important}',s.cssRules.length);}""")
+            check_drawer(page,stem)
             date=page.locator('#auto-agent-depart')
             readout=page.locator('#auto-agent-depart-readable')
             assert 'auto-agent-depart-readable' in date.get_attribute('aria-describedby')
@@ -36,8 +36,9 @@ def check(browser,size,scale,scheme,out):
             if scale==200 and size[0]<=375:assert narrow
             if scale==100 and size[0]>=375:assert not narrow
             if scale==100 and size==(375,812):
-                b=page.locator('#auto-agent-run').bounding_box();n=page.locator('.bottom-nav').bounding_box()
-                assert b['y']+b['height']<=n['y']+1,(stem,'regression: primary check clipped',b,n)
+                page.locator('#auto-agent-run').scroll_into_view_if_needed()
+                b=page.locator('#auto-agent-run').bounding_box();n=page.locator('#chat-dialog').bounding_box()
+                assert b['y']+b['height']<=n['height']+1,(stem,'regression: primary check clipped',b,n)
             date.fill('2026-12-25T14:07')
             assert readout.text_content()=='Selected departure: 2026-12-25 14:07 IST'
             date.fill('')
@@ -47,9 +48,9 @@ def check(browser,size,scale,scheme,out):
             assert readout.text_content()=='Selected departure: 2026-12-25 14:00 IST'
             if narrow:
                 readout.scroll_into_view_if_needed()
-                rb=readout.bounding_box();nb=page.locator('.bottom-nav').bounding_box()
+                rb=readout.bounding_box();nb=page.locator('#chat-dialog').bounding_box()
                 assert rb['x']>=0 and rb['x']+rb['width']<=size[0]+1
-                assert rb['y']>=0 and rb['y']+rb['height']<=nb['y']+2
+                assert rb['y']>=0 and rb['y']+rb['height']<=nb['height']+2
                 page.screenshot(path=str(out/(stem+'-date-readout.png')),animations='disabled')
             controls=['#auto-agent-profile','#auto-agent-refresh','#auto-agent-focus','#auto-agent-depart','label[for=auto-agent-live]','label[for=auto-agent-model]','#auto-agent-run']
             passed=[]
@@ -57,14 +58,14 @@ def check(browser,size,scale,scheme,out):
                 el=page.locator(sel)
                 assert el.is_visible(),(stem,'not visible',sel)
                 el.scroll_into_view_if_needed()
-                dims=el.evaluate("""e=>{const r=e.getBoundingClientRect(),nav=document.querySelector('.bottom-nav').getBoundingClientRect();const h=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return {w:r.width,h:r.height,x:r.x,y:r.y,right:r.right,bottom:r.bottom,navTop:nav.top,hit:h===e||e.contains(h),vw:innerWidth,scroll:document.querySelector('#agent-panel').scrollTop}}""")
+                dims=el.evaluate("""e=>{const r=e.getBoundingClientRect(),drawer=document.querySelector('#chat-dialog').getBoundingClientRect();const h=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return {w:r.width,h:r.height,x:r.x,y:r.y,right:r.right,bottom:r.bottom,drawerEnd:drawer.bottom,hit:h===e||e.contains(h),vw:innerWidth,scroll:document.querySelector('.commute-assistant-layout').scrollTop}}""")
                 assert dims['hit'],(stem,'not reachable after scroll',sel,dims)
                 assert dims['x']>=-1 and dims['right']<=dims['vw']+1,(stem,'horizontal clipping',sel,dims)
                 assert dims['h']>=43,(stem,'touch target too short',sel,dims)
-                # On a very tall scaled label, center must remain above nav;
+                # On a very tall scaled label, center must remain inside the drawer;
                 # controls shorter than visible panel height must fit in full.
-                if dims['h']<dims['navTop']-5:
-                    assert dims['y']>=-2 and dims['bottom']<=dims['navTop']+2,(stem,'vertical clipping after scroll',sel,dims)
+                if dims['h']<dims['drawerEnd']-5:
+                    assert dims['y']>=-2 and dims['bottom']<=dims['drawerEnd']+2,(stem,'vertical clipping after scroll',sel,dims)
                 passed.append(sel)
                 if sel=='#auto-agent-depart':page.screenshot(path=str(out/(stem+'-date-control.png')),animations='disabled')
                 if sel=='#auto-agent-run':page.screenshot(path=str(out/(stem+'-check-button.png')),animations='disabled')
@@ -74,7 +75,7 @@ def check(browser,size,scale,scheme,out):
             assert result['model_status']=='not_requested' and result['memory_written'] is False
             assert 'Local answer' in page.locator('#auto-agent-output').inner_text()
             assert not calls and not models and not requests and not attempted and not errors,(attempted,errors)
-            no_overflow(page,stem);navbar_visible(page,stem)
+            check_drawer(page,stem)
             page.screenshot(path=str(out/(stem+'-local-answer.png')),animations='disabled')
             result={'viewport':stem,'simulated_root_text_scale':scale,'reachable_controls':passed,'wrapping_date_readout_visible':narrow,'provider_calls':0,'model_calls':0,'page_errors':0,'memory_read_only':True}
             print('PASS',stem,len(passed),'touch targets reachable after scroll; full departure readout',('visible' if narrow else 'wide; no extra text'),'; local-only assistant result',flush=True)

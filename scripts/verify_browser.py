@@ -47,9 +47,7 @@ def start_page(browser, origin, size, color_scheme='light', missing_streets=Fals
     ctx = browser.new_context(viewport={'width': size[0], 'height': size[1]},
         device_scale_factor=1, color_scheme=color_scheme, reduced_motion='reduce',
         locale='en-IN', timezone_id='Asia/Kolkata', service_workers='block')
-    # Deterministic test/local-only mode: preference is browser-local. Online
-    # provider checks are isolated in a separate opt-in gate.
-    ctx.add_init_script("try{localStorage.setItem('transitsense-street-online','false')}catch(_){}")
+    # Fresh profiles must stay local without a seeded preference.
     page = ctx.new_page()
     traffic, attempted, errors, local_assets = [], [], [], []
     def protect(route):
@@ -96,6 +94,12 @@ def wait_action(page, selector, endpoint):
     response = info.value
     assert response.ok, (endpoint, response.status, response.text()[:250])
     return response.json()
+
+
+def select_journey_type(page, mode):
+    if page.locator('#advanced').get_attribute('open') is None:
+        page.locator('#advanced > summary').click()
+    page.locator('#commute-mode').select_option(mode)
 
 
 def choose_stop(page, field, query):
@@ -296,6 +300,7 @@ def run_flow(page, traffic, counters, service, output, stem):
     images.append(screenshot(page, output, stem+'-light-startup'))
     theme(page, 'system')
     theme_surfaces(page,output,stem)
+    select_journey_type(page, "bus")
 
     if page.viewport_size['width'] == 320:
         # Narrow viewport coordinate fallback: visible disclosure, form can

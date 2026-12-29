@@ -1,5 +1,4 @@
-/* TransitSense map. Prefer online OpenFreeMap street tiles unless the
-   user selects local-only; genuine bundled OSM is the resilient fallback. */
+/* Bundled OSM by default. OpenFreeMap requires explicit opt-in. */
 (function () {
   "use strict";
   const NS="http://www.w3.org/2000/svg";
@@ -8,7 +7,10 @@
   const LOCAL_DATA="/basemap/hyderabad.geojson";
   const MARKER_HIT_RADIUS=22;
   const INITIAL={lat:17.42,lon:78.49};
+  // Published snapshot bounds, not a statement of routing or footpath coverage.
+  const NW={lat:17.7,lon:78.2},SE={lat:17.2,lon:78.7};
   const INITIAL_ZOOM=11.2;
+  const MIN_ZOOM=7; // Long cross-city trips in a compact visible map band.
   const IDS={route:"ts-schematic-route",stops:"ts-schematic-stops",live:"ts-live-observations",pins:"ts-user-pins"};
   const PAL={
     light:{background:"#e1e8e4",route:"#1564dc",outline:"#f7fbfd",stop:"#ffffff",endpoint:"#1564dc",unknown:"#758d87",other:"#178075",selected:"#c47916",pin:"#f1aa29",pinStroke:"#663e07"},
@@ -83,7 +85,14 @@
   }
   function visibleGeometry(){return state.boardWalk?{routes:[{type:"osm_pedestrian_path",points:state.boardWalk.path,mode:"walk"}],stops:[]}:geometry(state.plan);}
   function shownMarkers(){return state.boardWalk?[]:state.markers;}
-  function shownPins(){return state.boardWalk?[]:state.pins;}
+  function shownPins(stops){
+    // An exact indexed endpoint already has a boarding/alighting marker.
+    // Do not hide it behind a second pin. Keep the original From/To slots.
+    return state.boardWalk?[]:state.pins.map((pin,i)=>{
+      const stop=i?stops.at(-1):stops[0];
+      return pin&&stop&&pin.lat===stop.lat&&pin.lon===stop.lon?null:pin;
+    });
+  }
   function shownPreview(){return state.boardWalk?null:state.accessPreview;}
   function cleanMarkers(observations) {
     const rows=Array.isArray(observations)?observations:[];
@@ -291,7 +300,7 @@
     if(!layer||!state.localData||(state.online&&state.providerReady))return;
     const {w,h}=rootSize();layer.setAttribute("viewBox","0 0 "+w+" "+h);
     const occupied=[...state.routeLabelBoxes],chosen=[],names=new Set(),p=BASEMAP[state.theme];
-    const overlays=state.root?.parentElement?.querySelectorAll?.("#search-panel,#journey-sheet,.floating-toolbar,.map-actions,#settings-live,#live-info,.map-legend,.ts-map-attribution")||[];
+    const overlays=state.root?.parentElement?.querySelectorAll?.("#search-panel,#journey-sheet,.floating-toolbar,.map-actions,#settings-live,#live-info,.map-legend,.ts-map-attribution,#pick-banner")||[];
     const bounds=state.root?.getBoundingClientRect?.()||{left:0,top:0};
     for(const el of overlays){const r=el.getBoundingClientRect();if(r.width>0&&r.height>0&&!el.hidden)occupied.push({l:r.left-bounds.left-12,r:r.right-bounds.left+12,t:r.top-bounds.top-12,b:r.bottom-bounds.top+12});}
     const direct=v=>map?map.project([v.lon,v.lat]):localProject(v);
@@ -301,7 +310,7 @@
       const q=direct(stop);
       occupied.push({l:q.x-165,r:q.x+165,t:q.y-32,b:q.y+20});
     }
-    for(const pin of [...shownPins(),state.boardWalk?.origin,state.boardStop].filter(valid)){const q=direct(pin);occupied.push({l:q.x-20,r:q.x+20,t:q.y-35,b:q.y+15});}
+    for(const pin of [...shownPins(g.stops),state.boardWalk?.origin,state.boardStop].filter(valid)){const q=direct(pin);occupied.push({l:q.x-20,r:q.x+20,t:q.y-35,b:q.y+15});}
     function distToSegment(q,a,b){
       const dx=b.x-a.x,dy=b.y-a.y,t=clamp(((q.x-a.x)*dx+(q.y-a.y)*dy)/(dx*dx+dy*dy||1),0,1);
       return Math.hypot(q.x-a.x-dx*t,q.y-a.y-dy*t);
@@ -342,7 +351,7 @@
     root:null, grid:null, engine:null, attribution:null, map:null, callback:{}, resize:null, creditResize:null, creditSize:null, localCanvas:null, canvasKey:null, placeLayer:null, localData:null, localPaths:null, localPending:null, places:[], online:false,
     theme:"light", appTheme:"light", plan:null, markers:[], markerGeneration:0, pins:[null,null],boardStop:null,boardWalk:null,accessPreview:null,center:{...INITIAL},zoom:INITIAL_ZOOM,
     enabled:false,providerReady:false,serial:0,abort:null,style:null,timer:null,drag:null,
-    preferOnline:true,basemapStatus:{state:"loading",message:"Loading street map…"},
+    preferOnline:false,overview:true,basemapStatus:{state:"loading",message:"Loading street map…"},
     renderedSize:{w:800,h:600},routeLabelLayer:null,routeLabelBoxes:[],frame:null
   };
   function notify(msg) { if(typeof state.callback.status==="function") state.callback.status(msg); }
@@ -406,7 +415,10 @@
       const a=html("a");a.textContent="OpenStreetMap contributors";a.href="https://www.openstreetmap.org/copyright";a.rel="noopener noreferrer";a.target="_blank";line.appendChild(a);state.attribution.appendChild(line);
     }
     if((!state.online||!state.providerReady)&&state.localData){
-      osm();state.attribution.title="Offline street geography · 25 Dec 2026";
+      const limit=html("span","ts-coverage");
+      limit.textContent="Offline · limited Hyderabad coverage";
+      state.attribution.appendChild(limit);
+      osm();state.attribution.title="Selected streets · 17.2–17.7° N, 78.2–78.7° E · 25 Dec 2026";
     }else if(!state.providerReady) state.attribution.textContent="Coordinate view · streets unavailable";
     else {
       for(const [i,[name,url]] of [["OpenFreeMap","https://openfreemap.org/"],["OpenMapTiles","https://openmaptiles.org/"],["OpenStreetMap contributors","https://www.openstreetmap.org/copyright"]].entries()) {
@@ -450,7 +462,7 @@
       if(endpoint)item(stop,q,stop.label,stop.labelRole,r,stop.transferRole);
     }
     for(const v of shownMarkers())marker(v,12);
-    for(const v of [...shownPins(),state.boardWalk?.origin].filter(valid)){
+    for(const v of [...shownPins(g.stops),state.boardWalk?.origin].filter(valid)){
       const q=direct(v);
       // Offline map uses a teardrop extending above its real point; online
       // uses an exact circle. Reserve both visual footprints conservatively.
@@ -499,6 +511,7 @@
     const s=state.grid,{w,h}=rootSize(); state.renderedSize={w,h};
     s.setAttribute("viewBox","0 0 "+w+" "+h);
     const local=drawLocalCanvas(w,h);
+    updateCoverage(local);
     state.root?.setAttribute("data-basemap",local?"local":"coordinate");
     state.root?.setAttribute("data-renderer",local?"canvas":"coordinate");
     state.root?.setAttribute("data-basemap-features",local?(state.localData?.features?.length||0):0);
@@ -564,7 +577,7 @@
     if(valid(state.boardStop)){const q=localProject(state.boardStop);if(inside(q,w,h)){const circle=svg("circle",{cx:q.x,cy:q.y,r:9,class:"ts-map-board-stop"});title(circle,"Indexed bus stop: "+pointLabel(state.boardStop));s.appendChild(circle);}}
     if(valid(shownPreview())){const q=localProject(shownPreview());if(inside(q,w,h)){const marker=svg("circle",{cx:q.x,cy:q.y,r:10,class:"ts-map-access-preview"});title(marker,"Mapped access point preview, not a selected endpoint");s.appendChild(marker);}}
     if(state.boardWalk){const origin=state.boardWalk.origin,q=localProject(origin);if(inside(q,w,h)){const group=svg("g",{class:"ts-map-board-origin"});title(group,"Requested walking origin: "+pointLabel(origin));group.appendChild(svg("path",{d:"M "+q.x+" "+(q.y+8)+" l -8 -17 a 9 9 0 1 1 16 0 Z",class:"ts-map-pinned"}));group.appendChild(svg("text",{x:q.x,y:q.y-11,"text-anchor":"middle",class:"ts-map-pin-letter"},"O"));s.appendChild(group);}}
-    for(const [idx,pin] of shownPins().entries()) {
+    for(const [idx,pin] of shownPins(g.stops).entries()) {
       if(!valid(pin))continue;
       const p=localProject(pin);
       if(!inside(p,w,h))continue;
@@ -609,11 +622,46 @@
        via the visible-map button after collapsing if nothing remains visible. */
     return result.length?result:[base];
   }
+  function fitOverview(){
+    // Centre the city in the exposed area, not underneath the planner.
+    // Use a uniform Mercator scale large enough to cover the entire canvas.
+    const {w,h}=rootSize(), city=project(INITIAL,0),nw=project(NW,0),se=project(SE,0);
+    const area=r=>(r.right-r.left)*(r.bottom-r.top);
+    const rect=visibleRectangles(w,h).sort((a,b)=>area(b)-area(a))[0];
+    const x=clamp((rect.left+rect.right)/2,w*.32,w*.68);
+    const y=clamp((rect.top+rect.bottom)/2,h*.32,h*.68);
+    const scale=Math.max(x/(city.x-nw.x),(w-x)/(se.x-city.x),y/(city.y-nw.y),(h-y)/(se.y-city.y));
+    state.overview=true;
+    state.zoom=clamp(Math.log2(scale*1.06),INITIAL_ZOOM,17);
+    state.center=unproject({x:city.x+(w/2-x)/2**state.zoom,y:city.y+(h/2-y)/2**state.zoom},0);
+    if(state.providerReady)state.map.jumpTo({center:[state.center.lon,state.center.lat],zoom:state.zoom});
+  }
+  function updateCoverage(local){
+    const box=state.coverage;
+    if(!box)return;
+    box.hidden=!local;
+    if(!local)return;
+    const screen=p=>state.providerReady?state.map.project([p.lon,p.lat]):localProject(p);
+    const nw=screen(NW),se=screen(SE);
+    Object.assign(box.style,{left:nw.x+"px",top:nw.y+"px",width:(se.x-nw.x)+"px",height:(se.y-nw.y)+"px"});
+    const limit=state.attribution.querySelector(".ts-coverage");
+    if(limit){
+      const {w,h}=rootSize();
+      const outside=nw.x>w||nw.y>h||se.x<0||se.y<0;
+      const msg=outside?"Outside offline map · reset to return":"Offline · limited Hyderabad coverage";
+      if(limit.textContent!==msg)limit.textContent=msg;
+    }
+  }
   function fitPoints(points) {
     if(!points.length)return;
+    state.overview=false;
     const {w,h}=rootSize(), projected=points.map(p=>project(p,0));
-    const xx=projected.map(p=>p.x), yy=projected.map(p=>p.y);
-    const left=Math.min(...xx),right=Math.max(...xx),top=Math.min(...yy),bottom=Math.max(...yy);
+    // Multiple long shape and walk legs can exceed the engine's argument limit.
+    let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;
+    for(const p of projected){
+      left=Math.min(left,p.x);right=Math.max(right,p.x);
+      top=Math.min(top,p.y);bottom=Math.max(bottom,p.y);
+    }
     const dx=Math.max(right-left,.00001),dy=Math.max(bottom-top,.00001);
     const padX=w<650?26:65;
     const live=state.root?.parentElement?.querySelector("#live-info");
@@ -626,15 +674,23 @@
       const scale=Math.min(width/dx,height/dy);
       if(!best||scale>best.scale)best={rect,scale};
     }
-    const zoom=clamp(Math.log2(Math.max(.0001,best.scale)),9,16.3),scale=Math.pow(2,zoom);
+    const zoom=clamp(Math.log2(Math.max(.0001,best.scale)),MIN_ZOOM,16.3),scale=Math.pow(2,zoom);
     const centerX=(best.rect.left+best.rect.right)/2,centerY=(best.rect.top+best.rect.bottom)/2;
     state.center=unproject({x:(left+right)/2-(centerX-w/2)/scale,y:(top+bottom)/2-(centerY-h/2)/scale},0);
     state.zoom=zoom;
     if(state.map&&state.providerReady)state.map.jumpTo({center:[state.center.lon,state.center.lat],zoom});
   }
-  function fitPlan() {positionCredit();const g=visibleGeometry();const pts=[...g.routes.flatMap(r=>r.points),...g.stops,...(state.boardWalk?[state.boardWalk.origin,state.boardStop]:[])].filter(valid); if(pts.length)fitPoints(pts);}
+  function fitPlan() {
+    positionCredit();
+    const g=visibleGeometry();
+    const pts=[...g.routes.flatMap(r=>r.points),...g.stops];
+    if(state.boardWalk)pts.push(state.boardWalk.origin,state.boardStop);
+    else if(state.plan)pts.push(...shownPins(g.stops));
+    fitPoints(pts.filter(valid));
+  }
   function requestRender(){if(state.frame!==null)return;if(typeof requestAnimationFrame==="function")state.frame=requestAnimationFrame(()=>{state.frame=null;render();});else render();}
   function moveBy(dx,dy) {
+    state.overview=false;
     const c=project(state.center,state.zoom);state.center=unproject({x:c.x+dx,y:c.y+dy},state.zoom);
     if(state.map&&state.providerReady) state.map.jumpTo({center:[state.center.lon,state.center.lat]});
     else requestRender();
@@ -646,7 +702,7 @@
       [IDS.route]:geo(g.routes.map(route=>line(route.points,{geometry_type:route.type,travel_mode:route.mode}))),
       [IDS.stops]:geo(g.stops.map(p=>point(p.lon,p.lat,{kind:p.kind,name:p.name}))),
       [IDS.live]:geo(shownMarkers().map((p,i)=>point(p.lon,p.lat,{association:p.association,index:i,generation:state.markerGeneration}))),
-      [IDS.pins]:geo([...shownPins().filter(valid).map(p=>point(p.lon,p.lat,{name:p.name,kind:"journey_pin"})),...(state.boardWalk?[point(state.boardWalk.origin.lon,state.boardWalk.origin.lat,{name:"Requested walking origin",kind:"board_origin"})]:[]),...(valid(state.boardStop)?[point(state.boardStop.lon,state.boardStop.lat,{name:state.boardStop.name,kind:"board_stop"})]:[]),...(valid(shownPreview())?[point(shownPreview().lon,shownPreview().lat,{name:"Mapped access preview",kind:"access_preview"})]:[])])
+      [IDS.pins]:geo([...shownPins(g.stops).filter(valid).map(p=>point(p.lon,p.lat,{name:p.name,kind:"journey_pin"})),...(state.boardWalk?[point(state.boardWalk.origin.lon,state.boardWalk.origin.lat,{name:"Requested walking origin",kind:"board_origin"})]:[]),...(valid(state.boardStop)?[point(state.boardStop.lon,state.boardStop.lat,{name:state.boardStop.name,kind:"board_stop"})]:[]),...(valid(shownPreview())?[point(shownPreview().lon,shownPreview().lat,{name:"Mapped access preview",kind:"access_preview"})]:[])])
     };
   }
   function clearEndpointLabels() {
@@ -695,7 +751,7 @@
     if(m.hasImage(busIcon))add(IDS.live,"symbol",IDS.live,{},{"icon-image":busIcon,"icon-allow-overlap":true,"icon-ignore-placement":true});
     add(IDS.pins,"circle",IDS.pins,{"circle-radius":["match",["get","kind"],"access_preview",10,"board_stop",9,8.4],"circle-color":["match",["get","kind"],"access_preview","#fff","board_stop","#fff",p.pin],"circle-stroke-color":["match",["get","kind"],"access_preview","#7b3fc6","board_stop","#1664d9",p.pinStroke],"circle-stroke-width":2.4});
   }
-  function drawGLLabels(){if(!state.placeLayer)return;renderRouteLabels(state.map);state.placeLayer.replaceChildren();const hidden=state.online||!state.providerReady;if(hidden)state.placeLayer.setAttribute("hidden","");else{state.placeLayer.removeAttribute("hidden");renderPlaceLabels(state.placeLayer,state.map);}}
+  function drawGLLabels(){if(!state.placeLayer)return;updateCoverage(!state.online);renderRouteLabels(state.map);state.placeLayer.replaceChildren();const hidden=state.online||!state.providerReady;if(hidden)state.placeLayer.setAttribute("hidden","");else{state.placeLayer.removeAttribute("hidden");renderPlaceLabels(state.placeLayer,state.map);}}
   function render() {if(state.providerReady){addGLContents();drawGLLabels();}else renderGrid();}
   function hideGrid(hidden) {
     if(!state.grid)return;
@@ -786,8 +842,8 @@
       map=new window.maplibregl.Map({
         container:state.engine,
         style:state.online?quietOnlineStyle(raw):raw,
-        center:[state.center.lon,state.center.lat],zoom:state.zoom,minZoom:9,maxZoom:17,
-        attributionControl:false,dragRotate:false,pitchWithRotate:false,touchPitch:false,
+        center:[state.center.lon,state.center.lat],zoom:state.zoom,minZoom:MIN_ZOOM,maxZoom:17,
+        attributionControl:false,dragRotate:false,pitchWithRotate:false,touchPitch:false,keyboard:false,
         renderWorldCopies:false,fadeDuration:0,cancelPendingTileRequestsWhileZooming:true,
         maxBounds:[[77.7,16.85],[79.25,18.1]],
         transformRequest(url) {
@@ -801,9 +857,12 @@
         }
       });
       state.map=map;
+      map.touchZoomRotate?.disableRotation();
+      map.getCanvas().tabIndex=-1; // One keyboard target across renderers.
+      map.on("movestart",e=>{if(e.originalEvent&&map===state.map)state.overview=false;});
       /* Keep loading map visually behind geographic plot, then reveal it. */
       state.engine.hidden=false;map.resize();
-      map.on("moveend",()=>{if(map!==state.map)return;const c=map.getCenter();state.center={lat:c.lat,lon:c.lng};state.zoom=map.getZoom();drawGLLabels()});
+      map.on("moveend",()=>{if(map!==state.map||!state.providerReady)return;const c=map.getCenter();state.center={lat:c.lat,lon:c.lng};state.zoom=map.getZoom();drawGLLabels()});
       map.on("move",()=>{if(map===state.map&&state.providerReady)drawGLLabels()});
       function hitGL(q){
         if(state.boardWalk||!map.getLayer(IDS.live))return null;
@@ -837,6 +896,10 @@
         map.once("load",()=>{
           if(serial!==state.serial||state.map!==map){finish(false);return;}
           try {
+            // The local canvas stays interactive during loading. Never replace
+            // an intervening zoom, keyboard pan or route fit with stale bounds.
+            map.resize();
+            map.jumpTo({center:[state.center.lon,state.center.lat],zoom:state.zoom});
             addGLContents();
             if(state.timer){clearTimeout(state.timer);state.timer=null;}
             state.providerReady=true;
@@ -861,7 +924,7 @@
 
   function mount(container,callback={}) {
     destroy();state.root=container;state.callback=callback;state.theme="light";
-    state.preferOnline=callback.preferOnline!==false;
+    state.preferOnline=callback.preferOnline===true;
     try{if(new URLSearchParams(window.location?.search||"").get("map")==="offline")state.preferOnline=false;}catch(_){}
     state.root.classList.add("ts-map-root");
     state.root.setAttribute("data-map-theme",state.theme);
@@ -879,7 +942,10 @@
     state.grid=svg("svg",{class:"ts-map-grid",role:"img","aria-label":"Geographic street map and transit observations.",focusable:"false"});
     state.placeLayer=svg("svg",{class:"ts-map-place-labels","aria-hidden":"true",focusable:"false"});state.placeLayer.setAttribute("hidden","");
     state.routeLabelLayer=svg("svg",{class:"ts-map-route-labels","aria-hidden":"true",focusable:"false"});
-    container.replaceChildren(state.engine,state.localCanvas,state.grid,state.placeLayer,state.routeLabelLayer,state.attribution);
+    state.coverage=html("div","ts-map-coverage");state.coverage.hidden=true;
+    state.coverage.setAttribute("aria-hidden","true");
+    container.replaceChildren(state.engine,state.localCanvas,state.coverage,state.grid,state.placeLayer,state.routeLabelLayer,state.attribution);
+    fitOverview();
     renderAttribution();renderGrid();
     state.root.addEventListener("keydown",keyHandler);
     state.grid.addEventListener("pointerdown",e=>{
@@ -913,7 +979,7 @@
     state.grid.addEventListener("pointercancel",cancel);state.grid.addEventListener("lostpointercapture",cancel);
     state.grid.addEventListener("wheel",e=>{e.preventDefault();zoom(e.deltaY<0?.5:-.5);},{passive:false});
     if(typeof ResizeObserver==="function") {
-      state.resize=new ResizeObserver(()=>{if(state.map&&state.providerReady)state.map.resize();if(state.plan||state.boardWalk)fitPlan();render();});
+      state.resize=new ResizeObserver(()=>{if(state.map&&state.providerReady)state.map.resize();if(state.plan||state.boardWalk)fitPlan();else if(state.overview)fitOverview();render();});
       state.resize.observe(container);
       // An expanded/collapsed overlay can occlude optional text without
       // resizing the map. Recalculate labels, without moving the camera.
@@ -923,8 +989,11 @@
     }
     void setBasemap(state.preferOnline);
   }
+  function setPicking(active){
+    state.root?.setAttribute("data-picking",String(!!active));
+  }
   function keyHandler(e) {
-    if(e.target!==state.root)return;
+    if((e.target!==state.root&&e.target!==state.map?.getCanvas())||e.ctrlKey||e.metaKey||e.altKey)return;
     const key=e.key;
     if(["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","+","=","-","Enter"," "].includes(key))e.preventDefault();else return;
     if(key==="ArrowLeft")moveBy(-80,0);
@@ -938,7 +1007,7 @@
   function destroy() {
     ++state.serial;if(state.frame!==null&&typeof cancelAnimationFrame==="function")cancelAnimationFrame(state.frame);state.frame=null;cleanupMap();state.resize?.disconnect();state.resize=null;state.creditResize?.disconnect();state.creditResize=null;state.creditSize=null;state.attribution?.remove();
     if(state.root)state.root.removeEventListener("keydown",keyHandler);
-    state.root=null;state.grid=null;state.engine=null;state.attribution=null;state.drag=null;state.localCanvas=null;state.canvasKey=null;state.placeLayer=null;state.routeLabelLayer=null;state.routeLabelBoxes=[];
+    state.root=null;state.grid=null;state.engine=null;state.attribution=null;state.coverage=null;state.drag=null;state.localCanvas=null;state.canvasKey=null;state.placeLayer=null;state.routeLabelLayer=null;state.routeLabelBoxes=[];
     state.plan=null;state.markers=[];state.pins=[null,null];state.boardStop=null;state.boardWalk=null;state.accessPreview=null;state.center={...INITIAL};state.zoom=INITIAL_ZOOM;
   }
   function setTheme(theme) {
@@ -973,11 +1042,12 @@
   function setAccessPreview(point,anchor){const next=normalize(point);if(!next&&!state.accessPreview)return;state.accessPreview=next;if(state.accessPreview)fitPoints([state.accessPreview,normalize(anchor)].filter(valid));render();}
   function setPins(origin,destination) {state.pins=[normalize(origin),normalize(destination)];render();}
   function zoom(delta) {
-    state.zoom=clamp(state.zoom+Number(delta||0),9,17);if(state.map&&state.providerReady)state.map.jumpTo({zoom:state.zoom});else renderGrid();
+    state.overview=false;
+    state.zoom=clamp(state.zoom+Number(delta||0),MIN_ZOOM,17);if(state.map&&state.providerReady)state.map.jumpTo({zoom:state.zoom});else renderGrid();
   }
   function reset() {
-    const g=visibleGeometry();if(g.routes.length||g.stops.length)fitPlan();else if(state.boardStop)fitPoints([state.boardStop]);else{state.center={...INITIAL};state.zoom=INITIAL_ZOOM;if(state.map&&state.providerReady)state.map.jumpTo({center:[state.center.lon,state.center.lat],zoom:state.zoom});}
+    const g=visibleGeometry();if(g.routes.length||g.stops.length)fitPlan();else if(state.boardStop)fitPoints([state.boardStop]);else fitOverview();
     render();
   }
-  window.TransitMap=Object.freeze({mount,setTheme,setBasemap,setPreferOnline,retryOnline,getBasemapStatus,setPlan,setMarkers,setPins,setBoardStop,setBoardWalk,setAccessPreview,zoom,reset,destroy});
+  window.TransitMap=Object.freeze({mount,setTheme,setPicking,setBasemap,setPreferOnline,retryOnline,getBasemapStatus,setPlan,setMarkers,setPins,setBoardStop,setBoardWalk,setAccessPreview,zoom,reset,destroy});
 })();

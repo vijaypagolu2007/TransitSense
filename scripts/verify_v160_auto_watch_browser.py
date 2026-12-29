@@ -168,6 +168,15 @@ def gate(browser,out,size,scheme):
                 with page.expect_response(lambda r:r.url.endswith('/api/auto-watch-refresh')):page.locator('#auto-watch-start').click()
                 with page.expect_response(lambda r:r.url.endswith('/api/auto-watch-stop')):advance(page,clock,61)
                 wait_off(page);last=count(traffic,'auto-watch-refresh');advance(page,clock,61);assert count(traffic,'auto-watch-refresh')==last
+            # Activity reads the selected revision only on request. It never starts a watch.
+            page.locator("#agent-tab").click()
+            assert "Off" in page.locator("#activity-watch").inner_text()
+            assert count(traffic, "auto-commute-history") == 0
+            with page.expect_response(lambda r: r.url.endswith("/api/auto-commute-history")):
+                page.get_by_role("button", name="Read bus commute history").click()
+            page.locator("#activity-auto-history").get_by_text("No derived checks remembered.").wait_for()
+            assert count(traffic, "auto-commute-history") == 1
+            page.screenshot(path=str(out/(stem+"-activity.png")))
             assert not attempted and not errors and not models,(attempted,errors,models)
             assert all(a[1] not in ('/api/check-auto-commute','/api/auto-commute-agent') for a in traffic)
             print('PASS',stem,flush=True);return {'viewport':size,'scheme':scheme,'status':'pass','provider_fixture_calls':len(calls),'model_calls':len(models),'external_requests':len(attempted),'page_errors':len(errors),'memory_unchanged':True,'stale_responses_discarded':2 if size[0]==375 else 0,'entry_provider_calls':0,'cooldown_restart_no_fetch':True,'hidden_no_resume':True,'current_expiry_pass':True,'manual_stop_no_poll':True,'departure_expiry_pass':size[0]==375,'manual_profile_check_calls':0,'keyboard_start_stop_focus':True,'manual_stop_start_focus':True,'manual_stop_navigation_focus_preserved':size[0]==375}

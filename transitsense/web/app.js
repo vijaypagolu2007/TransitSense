@@ -1,7 +1,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const token = document.querySelector('meta[name="transitsense-token"]')?.content || "";
-const app = {state:null,busy:false,origin:null,destination:null,singleSearchKind:"stops",pickSide:null,activeSaved:null,lastCheck:null,lastRequest:null,displayedJourney:null,displayedJourneyMode:null,page:'live',theme:'system',streetOnline:true,streetStatus:null,streetRetryBusy:false,live:false,liveGeneration:0,liveTimer:null,liveStarted:0,liveSnapshot:null,compareResult:null,markerPage:0,scopeVersion:0,viewingAlternative:false,requestedPins:{origin:null,destination:null},pointLandmarks:{origin:null,destination:null},pendingPin:null};
+const app = {state:null,busy:false,origin:null,destination:null,singleSearchKind:"stops",activeSide:'origin',pickSide:null,activeSaved:null,lastCheck:null,lastRequest:null,displayedJourney:null,displayedJourneyMode:null,page:'live',theme:'system',streetOnline:false,streetStatus:null,streetRetryBusy:false,live:false,liveGeneration:0,liveTimer:null,liveStarted:0,liveSnapshot:null,compareResult:null,markerPage:0,scopeVersion:0,viewingAlternative:false,requestedPins:{origin:null,destination:null},pointLandmarks:{origin:null,destination:null},pendingPin:null};
 let pointCatalogGeneration=0,pointStressGeneration=0;
 let boardStop=null,boardGeneration=0,boardLive=false,boardWalkData=null,boardWalkActive=false,boardSearchOrigin=null,boardExpiry=null;
 const advisor={generation:0,selection:null};
@@ -12,7 +12,7 @@ const autoWatch={generation:0,active:false,pending:0,id:null,scope:null,timer:nu
 const watch={generation:0,active:false,pending:0,id:null,timer:null,expiry:null,scope:null,selection:null};
 const trustedStatuses = new Set(["route_observed", "provider_matched_trip", "board_prediction_available", "leg_prediction_available"]);
 const MAP = window.TransitMap;
-const requestControls=['commute-mode','search-kind','origin-query','destination-query','search-origin','search-destination','pick-origin','pick-destination','coords-origin','coords-destination','pin-lat','pin-lon','swap-stops','depart-at','arrive-by','max-transfers','check-button','refresh-state','save-trip-shortcut','save-button','commute-name','default-depart','save-arrive-by','commute-select','open-commute','forget-button','agent-commute','agent-depart-at','agent-live','ask-question','ask-button','scenario','replay-button','remember-button','compare-mode','refresh-evidence','stop-board-query','stop-board-search','stop-board-center','stop-board-refresh','stop-board-live','stop-board-pin','stop-board-walk','point-network','access-origin','access-destination','bus-transfer-opt-in','advisor-depart-at','advisor-compare','transfer-from-query','transfer-to-query','transfer-from-search','transfer-to-search','walk-transfer-check','walk-transfer-auto','walk-transfer-live','walk-transfer-save','auto-profile-refresh','auto-profile-select','auto-profile-depart','auto-profile-check','auto-profile-live','auto-profile-remember','auto-profile-history','auto-profile-forget','auto-save-name','auto-save-depart','auto-save-deadline','auto-save-button'];
+const requestControls=['commute-mode','search-kind','origin-query','destination-query','search-origin','search-destination','pick-point','coords-origin','coords-destination','pin-lat','pin-lon','swap-stops','depart-at','arrive-by','max-transfers','check-button','refresh-state','save-trip-shortcut','save-button','commute-name','default-depart','save-arrive-by','commute-select','open-commute','forget-button','agent-commute','agent-depart-at','agent-live','ask-question','ask-button','scenario','replay-button','remember-button','compare-mode','refresh-evidence','stop-board-query','stop-board-search','stop-board-center','stop-board-refresh','stop-board-live','stop-board-pin','stop-board-walk','point-network','access-origin','access-destination','bus-transfer-opt-in','advisor-depart-at','advisor-compare','transfer-from-query','transfer-to-query','transfer-from-search','transfer-to-search','walk-transfer-check','walk-transfer-auto','walk-transfer-live','walk-transfer-save','auto-profile-refresh','auto-profile-select','auto-profile-depart','auto-profile-check','auto-profile-live','auto-profile-remember','auto-profile-history','auto-profile-forget','auto-save-name','auto-save-depart','auto-save-deadline','auto-save-button'];
 function txt(value, fallback = "Not available") {
   return typeof value === "string" && value.length ? value :
     typeof value === "number" && Number.isFinite(value) ? String(value) :
@@ -128,6 +128,7 @@ function notify(message, error=false) {
   const target=$(error?"global-error":"global-status"), other=$(error?"global-status":"global-error");
   other.hidden=true; other.textContent="";
   target.textContent=message || ""; target.hidden=!message;
+  if($("chat-dialog").open)$("chat-status").textContent=message||"";
 }
 async function api(endpoint, payload, options={}) {
   const init = {method: payload === undefined ? "GET" : "POST",
@@ -320,8 +321,8 @@ function showAsk(data) {
   add(el,"p",txt(data.answer,"No answer was returned."),"answer");
   const trace=list(data.trace);
   if(trace.length) {
-    add(el,"h3","Tool trace","subheading");
-    const records=add(el,"div",null,"record-list trace");
+    const detail=add(el,"details");add(detail,"summary","Tool trace");
+    const records=add(detail,"div",null,"record-list trace");
     for (const step of trace) {
       const row=add(records,"article",null,"record");
       add(row,"strong",txt(step.step)+" · "+human(step.name));
@@ -369,11 +370,16 @@ function available(mode){
   return app.state?.indexes?.[mode]?.available === true;
 }
 function selectedMode(){ return $("commute-mode").value; }
-function isAutoPoint(){return selectedMode()==="auto_point_bus";}
+function recommending(){return ["recommend","recommend_bus","recommend_metro"].includes(selectedMode());}
+function transportFilter(){return recommending()?selectedMode().split("_")[1]:undefined;}
+function isAutoPoint(){return recommending()||selectedMode()==="auto_point_bus";}
 function isMultimodal(){return selectedMode()==="multimodal"||isAutoPoint();}
-function busOnlyPoint(){return isMultimodal()&&(isAutoPoint()||adaptedPoint()||$("point-network").value==="bus_only");}
+function busOnlyPoint(){return !recommending()&&isMultimodal()&&(isAutoPoint()||adaptedPoint()||$("point-network").value==="bus_only");}
 function busTransferEnabled(){return busOnlyPoint()&&$("bus-transfer-opt-in").checked;}
-function selectedPlanAvailable(){return busOnlyPoint()?(app.state?.walking_available===true&&available("bus")):available(selectedMode());}
+function selectedPlanAvailable(){
+  if(recommending())return transportFilter()?available(transportFilter()):available("bus")||available("metro");
+  return busOnlyPoint()?(app.state?.walking_available===true&&available("bus")):available(selectedMode());
+}
 function adaptedPoint(){return isMultimodal()&&(app.origin?.access_point===true||app.destination?.access_point===true);}
 function pointAccessMetadata(){
   const points={};
@@ -422,6 +428,14 @@ function planInputs(forceLive=false){
   if(!validDeparture())throw new Error("Choose the departure date and time (IST).");
   const mode=selectedMode(), departure=$("depart-at").value+"+05:30";
   if(!selectedPlanAvailable())throw new Error("The selected local schedule or mapped walking index is unavailable.");
+  if(recommending()){
+    const point=p=>({...coord(p),...(p.stop_id?{stop_id:p.stop_id}:{}),
+      ...(p.metro_stop_id?{metro_stop_id:p.metro_stop_id}:{})});
+    return {endpoint:"recommend",payload:{origin:point(app.origin),destination:point(app.destination),
+      depart_at:departure,...($("arrive-by").value?{arrive_by:$("arrive-by").value}:{}),
+      allow_transfer:$("max-transfers").value==="1",
+      ...(transportFilter()?{transport:transportFilter()}:{})}};
+  }
   if(isAutoPoint())return {endpoint:"auto-point-bus",payload:{origin:coord(app.origin),destination:coord(app.destination),depart_at:departure,...($("arrive-by").value?{arrive_by:$("arrive-by").value}:{}),allow_transfer:busTransferEnabled(),snap_screening:true}};
   const live=forceLive || app.live;
   if(isMultimodal()&&samePointInputs())return {endpoint:"check-point-commute",payload:{name:app.activeSaved.name,depart_at:departure,live,revision:app.activeSaved.revision}};
@@ -449,7 +463,7 @@ function updateControls(){
   if(!app.busy){
     const mixed=isMultimodal(),hasIndex=selectedPlanAvailable(),chosen=mixed?distinctPoints():distinctStops(),agent=selectedSaved("agent-commute");
     for(const id of ["search-origin","search-destination"])$(id).disabled=!hasIndex&&!["places","catalog"].includes(searchKind());
-    for(const id of ["pick-origin","pick-destination","coords-origin","coords-destination"])$(id).disabled=!hasIndex&&!mixed;
+    for(const id of ["pick-point","coords-origin","coords-destination"])$(id).disabled=!hasIndex&&!mixed;
     $("check-button").disabled=!hasIndex||!chosen||!validDeparture();
     $("refresh-evidence").disabled=!app.lastCheck||!hasIndex||!chosen||!validDeparture()||(mixed?!samePointInputs():!app.live);
     $("save-trip-shortcut").disabled=isAutoPoint()||!chosen;
@@ -461,18 +475,18 @@ function updateControls(){
     $("ask-button").disabled=!agent||!available(agent.mode)||!validDeparture("agent-depart-at")||app.state?.model_configured!==true;
     $("stop-board-search").disabled=!available("bus");$("stop-board-pin").disabled=!available("bus");$("stop-board-refresh").disabled=!available("bus")||!boardStop;$("stop-board-live").disabled=!available("bus")||!boardStop||document.hidden||app.page!=="live";$("stop-board-center").disabled=!boardStop||!coord(boardStop);$("stop-board-walk").hidden=!boardWalkData;$("stop-board-walk").disabled=!boardWalkData||app.busy;
   }
-  $("point-stress-action").hidden=!isAutoPoint();$("point-stress-check").disabled=app.busy||!isAutoPoint()||app.live||!distinctPoints()||!selectedPlanAvailable()||!validDeparture()||document.hidden||app.page!=="live";
-  $("search-kind").disabled=app.busy||isMultimodal();$("search-kind").hidden=isAutoPoint();
+  $("point-stress-action").hidden=selectedMode()!=="auto_point_bus";$("point-stress-check").disabled=app.busy||selectedMode()!=="auto_point_bus"||app.live||!distinctPoints()||!selectedPlanAvailable()||!validDeparture()||document.hidden||app.page!=="live";
+  $("search-kind").disabled=app.busy||isMultimodal();$("kind-label").hidden=$("search-kind").hidden=isMultimodal();
   $("commute-mode").closest?.(".mode-row")?.setAttribute("data-auto-point",String(isAutoPoint()));
-  $("max-transfers").disabled=app.busy||isMultimodal();
-  $("transfer-preference").hidden=isMultimodal();
+  $("max-transfers").disabled=app.busy||(isMultimodal()&&!recommending());
+  $("transfer-preference").hidden=isMultimodal()&&!recommending();
   $("point-network-label").hidden=!isMultimodal()||isAutoPoint();if(adaptedPoint())$("point-network").value="bus_only";$("point-network").disabled=app.busy||!isMultimodal()||isAutoPoint()||adaptedPoint();
-  $("bus-transfer-label").hidden=!busOnlyPoint();$("bus-transfer-opt-in").disabled=app.busy||!busOnlyPoint();if(!busOnlyPoint())$("bus-transfer-opt-in").checked=false;
+  $("bus-transfer-label").hidden=recommending()||!busOnlyPoint();$("bus-transfer-opt-in").disabled=app.busy||!busOnlyPoint();if(!busOnlyPoint())$("bus-transfer-opt-in").checked=false;
   $("bus-transfer-note").textContent=isAutoPoint()?"One mapped stop change, with an assumed planning buffer. Schedule estimate only.":"Same indexed stop only; at least a 5-minute planning buffer. Timings are estimates.";
   $("swap-stops").disabled=app.busy||adaptedPoint();$("swap-stops").title=adaptedPoint()?"Mapped access is directional. Choose new points to reverse the journey.":"Swap origin and destination";
-  for(const side of ["origin","destination"]){const b=$("access-"+side);b.hidden=!isMultimodal()||!app.pointLandmarks[side]||(isAutoPoint()&&(!app.lastCheck||list(app.lastCheck.journeys).length>0));b.disabled=app.busy||!available("bus")||app.state?.walking_available!==true;}
+  for(const side of ["origin","destination"]){const b=$("access-"+side);b.hidden=!isMultimodal()||transportFilter()==="metro"||!app.pointLandmarks[side]||(isAutoPoint()&&(!app.lastCheck||list(app.lastCheck.journeys).length>0));b.disabled=app.busy||!available("bus")||app.state?.walking_available!==true;}
   $("access-actions").hidden=$("access-origin").hidden&&$("access-destination").hidden;
-  $("multimodal-note").hidden=!isMultimodal();
+  $("multimodal-note").hidden=!isMultimodal()||recommending();
   $("multimodal-note").textContent=isAutoPoint()?"Places, bus stops or map pins. Schedule only.":"Choose named places or map pins. Find mapped access can suggest a nearby point; walking and entrances are unverified.";
   $("compare-section").hidden=isMultimodal();
   $("refresh-evidence").hidden=isMultimodal()&&!samePointInputs();
@@ -485,11 +499,23 @@ function updateControls(){
   $("index-indicator").textContent=isMultimodal()?(selectedPlanAvailable()?(isAutoPoint()?"Automatic bus + walk · schedule only":busOnlyPoint()?"Bus + Walk only · mapped paths":"Timetables + mapped walks"):app.state?.walking_available===true?(busOnlyPoint()?"Bus index missing":"Bus or metro index missing"):"Walking index missing"):available(selectedMode())?"Indexed timetable":"No local schedule index";
   $("index-help").hidden=selectedPlanAvailable();
   $("index-help").textContent=isMultimodal()?(app.state?.walking_available===true?(busOnlyPoint()?"Build or reuse the bus schedule index, then refresh.":"Build both bus and metro schedule indexes, then refresh."):"Build the local pedestrian index using the documented CMD steps, then refresh."):"Build or reuse the selected schedule index and refresh. Live bus observations require a checked, selected bus journey. The simulated scenario lab is independent.";
+  if(recommending()){
+    const filter=transportFilter();
+    const modes=(filter?[filter]:["bus","metro"]).filter(available).map(human);
+    $("index-indicator").textContent=!app.state?(app.busy?"Checking schedules…":"Schedules unavailable · refresh"):modes.length?
+      (filter?human(filter)+" only":"Automatic · "+modes.join(" / "))+
+      (app.state.walking_available?" · mapped walks":" · exact stops only")+
+      ($("max-transfers").value==="0"?" · direct":""):filter?human(filter)+" schedule unavailable":"No local schedules";
+    $("index-help").textContent="Build or restore a local bus or metro schedule, then refresh. No schedules are downloaded here.";
+  }
   $("live-opt-in").disabled=boardWalkActive||(!app.live&&!selectedBusRoutes().length);
   if(!app.live)$("live-opt-in").title=selectedBusRoutes().length?"Live buses: Off":"Check and select a bus journey first";
   $("main").setAttribute("aria-busy",String(app.busy));
   updateWatchControls();updateAdvisorControls();syncWalkTransferScope();updateAutoProfileControls();updateCommuteAgentControls();
-  for(const id of ["bus","metro"]){const option=Array.from($("commute-mode").options||[]).find(x=>x.value===id);if(option)option.disabled=app.state!==null&&!available(id)&&available(id==="bus"?"metro":"bus");}
+  for(const option of Array.from($("commute-mode").options||[])){
+    const mode=option.value.replace("recommend_","");
+    if(["bus","metro"].includes(mode))option.disabled=!available(mode);
+  }
 }
 function walkTransferEligible(){return selectedMode()==='bus'&&distinctStops()&&available('bus')&&app.state?.walking_available===true;}
 function walkTransferEndpointKey(){return walkTransferEligible()?JSON.stringify([app.origin.stop_id,app.destination.stop_id]):null;}
@@ -867,9 +893,42 @@ async function compareAutoDepartureTimes(){
     clear('auto-profile-advisor-output');add(out,'p','Comparison unavailable. No sampled fit can be established.','notice');throw error;
   }
 }
-async function showAutoHistory(){const p=selectedAutoProfile();if(!usableAutoProfile(p))return;clearAutoProfileResults();const generation=autoSaved.generation,target=$('auto-profile-history-output');add(target,'p','Reading derived history…','small muted');
-  try{const data=await api('auto-commute-history',{name:p.name,revision:p.revision});if(!autoForeground(generation)||!autoProfileSame(p))return;clear('auto-profile-history-output');if(data.status!=='ok'||data.profile?.revision!==p.revision){add(target,'p','Saved profile changed; refresh profiles.','notice');return;}add(target,'p','Previously remembered derived checks. Historical only; not current service evidence.','small muted');const rows=list(data.history).slice(0,20);if(!rows.length)add(target,'p','No derived checks remembered.','empty');for(const row of rows){const s=obj(row.summary),card=add(target,'div',null,'record');add(card,'strong',autoMemoryState(s.state));kv(card,[['Checked at',asDate(row.checked_at)?dateTime(row.checked_at):null],['Depart',asDate(s.depart_at)?dateTime(s.depart_at):null],['Deadline',asDate(s.arrive_by)?dateTime(s.arrive_by):null],['Deadline status',s.deadline_status?human(s.deadline_status):null],['Candidate count',Number.isInteger(s.candidate_count)?s.candidate_count:null],['Disrupted options',Number.isInteger(s.disrupted_candidates)?s.disrupted_candidates:null],['Legs checked',Number.isInteger(s.checked_legs)?s.checked_legs:null],['Unknown legs',Number.isInteger(s.unknown_legs)?s.unknown_legs:null]]);if(s.search_truncated===true)badge(card,'Partial search','warning');}}
-  catch(e){if(autoForeground(generation)){clear('auto-profile-history-output');add(target,'p','History unavailable.','notice');throw e;}}
+async function showAutoHistory(activity=false){
+  const p=selectedAutoProfile();
+  if(!usableAutoProfile(p))return;
+  if(!activity)clearAutoProfileResults();
+  const generation=autoSaved.generation;
+  const id=activity?"activity-auto-history":"auto-profile-history-output";
+  const target=clear(id);
+  const current=()=>autoProfileSame(p)&&$(id)===target&&(activity?
+    app.page==="agent"&&!document.hidden&&generation===autoSaved.generation:autoForeground(generation));
+  add(target,"p","Reading local history…","small muted");
+  try{
+    const data=await api("auto-commute-history",{name:p.name,revision:p.revision});
+    if(!current())return;
+    clear(id);
+    if(data.status!=="ok"||data.profile?.revision!==p.revision){
+      add(target,"p","Saved profile changed; refresh profiles.","notice");return;
+    }
+    add(target,"p","Previously remembered derived checks. Historical only; not current service evidence.","small muted");
+    const rows=list(data.history).slice(0,20);
+    if(!rows.length)add(target,"p","No derived checks remembered.","empty");
+    for(const row of rows){
+      const s=obj(row.summary),card=add(target,"div",null,"record");
+      add(card,"strong",autoMemoryState(s.state));
+      kv(card,[["Checked at",asDate(row.checked_at)?dateTime(row.checked_at):null],
+        ["Depart",asDate(s.depart_at)?dateTime(s.depart_at):null],
+        ["Deadline",asDate(s.arrive_by)?dateTime(s.arrive_by):null],
+        ["Deadline status",s.deadline_status?human(s.deadline_status):null],
+        ["Candidate count",Number.isInteger(s.candidate_count)?s.candidate_count:null],
+        ["Disrupted options",Number.isInteger(s.disrupted_candidates)?s.disrupted_candidates:null],
+        ["Legs checked",Number.isInteger(s.checked_legs)?s.checked_legs:null],
+        ["Unknown legs",Number.isInteger(s.unknown_legs)?s.unknown_legs:null]]);
+      if(s.search_truncated===true)badge(card,"Partial search","warning");
+    }
+  }catch(e){
+    if(current()){clear(id);add(target,"p","History unavailable.","notice");throw e;}
+  }
 }
 function openAutoSaveForm(){setPage('saved');$('auto-profile-panel').open=true;$('auto-save-details').open=true;$('auto-save-depart').value=$('depart-at').value.slice(11,16);$('auto-save-deadline').value=$('arrive-by').value;updateAutoProfileControls();$('auto-save-name').focus();}
 function saveAutoProfile(){const name=$('auto-save-name').value.trim(),depart=$('auto-save-depart').value,deadline=$('auto-save-deadline').value;if(!walkTransferEligible()||!name||!/^\d{2}:\d{2}$/.test(depart)){notify('Choose exact bus endpoints, a name and preferred departure.',true);return;}const prior=autoSaved.profiles.find(p=>p.name===name);if(prior&&!window.confirm('Replace this saved auto commute and its previous history?'))return;
@@ -1017,7 +1076,7 @@ function setSearchCollapsed(collapsed){
 }
 // Selected automatic commute assistant: no background provider/model or writes.
 function selectedCommuteAgentProfile(){return autoAgent.profiles.find(p=>p.name===$('auto-agent-profile').value)||null;}
-function agentForeground(generation){return app.page==='agent'&&!document.hidden&&generation===autoAgent.generation;}
+function agentForeground(generation){return $('chat-dialog').open&&!document.hidden&&generation===autoAgent.generation;}
 function clearCommuteAgentResult(message='Choose a focus and check the selected commute.',resetOptions=false){
   autoAgent.generation++;
   if(resetOptions){$('auto-agent-live').checked=false;$('auto-agent-model').checked=false;}
@@ -1025,8 +1084,9 @@ function clearCommuteAgentResult(message='Choose a focus and check the selected 
   updateCommuteAgentControls();
 }
 function updateCommuteAgentControls(){
-  const p=selectedCommuteAgentProfile(),foreground=app.page==='agent'&&!document.hidden,focus=$('auto-agent-focus').value;
+  const p=selectedCommuteAgentProfile(),foreground=$('chat-dialog').open&&!document.hidden,focus=$('auto-agent-focus').value;
   const ready=foreground&&!app.busy,selected=usableAutoProfile(p),history=focus==='history';
+  $('assistant-request').hidden=!selected;
   $('auto-agent-refresh').disabled=!ready||!!autoAgent.refreshing||!!autoAgent.checking;
   $('auto-agent-profile').disabled=!ready||!!autoAgent.refreshing||!autoAgent.profiles.length;
   $('auto-agent-open-saved').disabled=!ready;
@@ -1070,7 +1130,7 @@ function setCommuteAgentProfiles(values){
   el.value='';syncCommuteAgentProfile();
 }
 async function refreshCommuteAgentProfiles(){
-  if(app.page!=='agent'||document.hidden)return;
+  if(!$('chat-dialog').open||document.hidden)return;
   if(autoAgent.refreshing){autoAgent.reload=true;return;}
   clearCommuteAgentResult('Reading saved profiles…',true);const generation=autoAgent.generation,request={};
   autoAgent.refreshing=request;updateCommuteAgentControls();
@@ -1083,7 +1143,7 @@ async function refreshCommuteAgentProfiles(){
     if(agentForeground(generation)){setCommuteAgentProfiles([]);placeholder('auto-agent-output','Profiles unavailable. Refresh and try again.');$('auto-agent-output').classList.add('assistant-output');}
   }finally{
     if(autoAgent.refreshing===request)autoAgent.refreshing=null;updateCommuteAgentControls();
-    if(autoAgent.reload){autoAgent.reload=false;if(app.page==='agent'&&!document.hidden)refreshCommuteAgentProfiles();}
+    if(autoAgent.reload){autoAgent.reload=false;if($('chat-dialog').open&&!document.hidden)refreshCommuteAgentProfiles();}
   }
 }
 function agentScopeKey(){const p=selectedCommuteAgentProfile();if(!p)return null;return JSON.stringify([p.name,p.revision,$('auto-agent-focus').value,$('auto-agent-depart').value,$('auto-agent-live').checked,$('auto-agent-model').checked]);}
@@ -1144,7 +1204,7 @@ function renderCommuteAgent(data){
 }
 async function checkCommuteAgent(){
   const p=selectedCommuteAgentProfile(),focus=$('auto-agent-focus').value,history=focus==='history';
-  if(app.page!=='agent'||document.hidden||app.busy||autoAgent.checking||autoAgent.refreshing||!usableAutoProfile(p)||(!history&&!validDeparture('auto-agent-depart')))return;
+  if(!$('chat-dialog').open||document.hidden||app.busy||autoAgent.checking||autoAgent.refreshing||!usableAutoProfile(p)||(!history&&!validDeparture('auto-agent-depart')))return;
   const payload={name:p.name,revision:p.revision,focus,live:!history&&$('auto-agent-live').checked,use_model:app.state?.model_configured===true&&$('auto-agent-model').checked,...(!history?{depart_at:$('auto-agent-depart').value+'+05:30'}:{})};
   const scope=agentScopeKey();clearCommuteAgentResult('Retrieving selected commute evidence…');
   const generation=autoAgent.generation,request={},ticket=focusTicket();let completed=false;autoAgent.checking=request;updateCommuteAgentControls();
@@ -1168,6 +1228,8 @@ function setSheetExpanded(expanded){
   $("view-evidence").setAttribute("aria-expanded",String(expanded));$("view-evidence").textContent=expanded?"Hide details":!$("point-stress-output").hidden&&isAutoPoint()?"View delay comparison":"View details";
   if(expanded)setSearchCollapsed(true);
   syncJourneySheetVisibility();
+  // A wide, expanded evidence card can cover the start of a horizontal route.
+  if(expanded&&!compactSheetLayout()&&app.displayedJourney&&recommending())MAP?.reset?.();
 }
 function collapseForMap(){
   setSearchCollapsed(true);setSheetExpanded(false);
@@ -1175,30 +1237,97 @@ function collapseForMap(){
 function setPage(page){
   if(!["live","saved","agent"].includes(page))return;
   if(app.page!==page)pointStressGeneration++;
-  const enteringAgent=page==="agent"&&app.page!=="agent";
-  const leavingAgent=page!=="agent"&&app.page==="agent";
   if(app.page!==page&&app.page==="live"&&isAutoPoint())clearSearch();
+  if(page!=="live"&&app.pickSide)cancelPick();
   app.page=page;
-  if(leavingAgent){autoAgent.reload=false;clearCommuteAgentResult('Select a profile to begin.',true);}
-  if(enteringAgent){setCommuteAgentProfiles([]);$('auto-agent-focus').value='overview';}
   for(const key of ["live","saved","agent"]){$(key+"-panel").hidden=key!==page;$(key+"-tab").setAttribute("aria-pressed",String(key===page));}
   if(page!=="live"){clearWalkTransferResults();clearBoardLive();clearBoardWalkScope();MAP?.setAccessPreview?.(null);if(app.live)stopLive("Paused while outside Explore.");}
   if(page!=="saved"){clearAutoProfileResults();clearAdvisor();if(watch.active)stopWatch("Watch stopped on leaving Saved. Start again to check.");}
   updateAdvisorControls();updateAutoProfileControls();
   updateWatchControls();
   const heading=page==='saved'?'saved-title':page==='agent'?'agent-title':'search-title';
-  const skip=$('skip-main');if(skip){skip.setAttribute('href','#'+heading);skip.textContent=page==='saved'?'Skip to saved trips':page==='agent'?'Skip to commute assistant':'Skip to journey search';}
+  const skip=$('skip-main');if(skip){skip.setAttribute('href','#'+heading);skip.textContent=page==='saved'?'Skip to saved trips':page==='agent'?'Skip to journey updates':'Skip to journey search';}
   if(page==="live"){MAP?.resize?.();syncMapKeyboard();if($('search-body').hidden)$('toggle-search').focus?.({preventScroll:true});else $('search-title').focus?.({preventScroll:true});}
   if(page==="saved"){$("save-arrive-by").value=$("arrive-by").value;showSaveSelection();$("saved-title").focus();}
-  else if(page==="agent"){$("agent-title").focus();if(enteringAgent)refreshCommuteAgentProfiles();updateCommuteAgentControls();}
+  else if(page==="agent"){$("agent-title").focus();showActivity();}
 }
+function showActivity(){
+  const c=selectedSaved(),summary=clear("activity-summary"),history=clear("activity-history");
+  $("activity-watch").textContent=watch.active||autoWatch.active?
+    "Checking the selected trip in Saved.":"Off. Watches run only while Saved is visible and stop when you leave it.";
+  const auto=selectedAutoProfile();
+  if(usableAutoProfile(auto)){
+    add(summary,"h3",auto.name);
+    add(summary,"p",txt(auto.origin_name,auto.origin_id)+" → "+txt(auto.destination_name,auto.destination_id));
+    badge(summary,"Automatic bus commute");
+    const read=add(summary,"button","Read bus commute history","secondary");
+    read.type="button";
+    read.addEventListener("click",()=>run("Reading local history…",()=>showAutoHistory(true)));
+    const previous=add(summary,"div");previous.id="activity-auto-history";
+    previous.setAttribute("aria-live","polite");
+    if(!c)return;
+  }
+  if(!c){
+    add(summary,"p","No trip selected. Save an exact-stop or point journey, or choose one in Saved.","muted");
+    return;
+  }
+  add(summary,"h3",c.name);
+  const point=isPointProfile(c);
+  add(summary,"p",point?c.origin.name+" → "+c.destination.name:
+    txt(c.origin_name,c.origin_id)+" → "+txt(c.destination_name,c.destination_id));
+  badge(summary,point?profileNetworkLabel(c):human(c.mode));
+  kv(summary,[["Usual departure",c.depart_time?c.depart_time+" IST":null],
+    ["Arrival deadline",c.arrive_by?c.arrive_by+" IST":null]]);
+  if(point){
+    const button=add(summary,"button","Read remembered checks","secondary");
+    button.type="button";
+    button.addEventListener("click",()=>run("Reading local history…",async()=>{
+      const data=await api("point-history",{name:c.name,limit:10});
+      if(app.page==="agent"&&selectedSaved()===c)showPointHistory(clear("activity-history"),data.history,true);
+    }));
+  }else if(app.lastRequest?.endpoint==="check"&&app.lastRequest.payload.name===c.name&&app.lastCheck?.decision){
+    add(history,"h3","Last check this session");
+    add(history,"p",compactDecision(app.lastCheck.decision));
+    add(history,"p","Past evidence, not a current arrival prediction.","muted");
+  }else add(history,"p","No check for this trip on the map. Open it in Saved to compare schedules.","muted");
+}
+$("activity-saved").addEventListener("click",()=>setPage("saved"));
+$("chat-open").addEventListener("click",()=>{
+  const dialog=$("chat-dialog");
+  dialog.showModal();
+  document.querySelector(".commute-assistant-layout").scrollTop=0;
+  $("auto-agent-focus").value="overview";
+  setCommuteAgentProfiles([]);
+  $("auto-agent-profile").options[0].textContent="Not loaded";
+  $("auto-agent-profile-summary").textContent="Choose Load to read automatic bus commutes on this device.";
+  $("auto-agent-open-saved").hidden=true;
+  placeholder("auto-agent-output","I can compare your schedule with past checks or explain a change. Load a saved commute to start.");
+  $("chat-status").textContent="";
+  $("chat-close").focus();
+});
+$("chat-close").addEventListener("click",()=>$("chat-dialog").close());
+$("chat-dialog").addEventListener("close",()=>{
+  autoAgent.reload=false;
+  clearCommuteAgentResult("Select a profile to begin.",true);
+  $("agent-live").checked=false;
+  if(document.activeElement===document.body)$("chat-open").focus();
+});
 function pickStatus(message){
   $("pick-status").textContent=message||"";$("pick-status").hidden=!message;
 }
+function activeEndpoint(side){
+  app.activeSide=side;
+  $("pick-point").textContent="Pick "+(side==="origin"?"From":"To")+" on map";
+}
+function cancelPick(){
+  const target=app.pickSide==="board"?"stop-board-pin":"pick-point";
+  setPickSide(null);setSearchCollapsed(false);notify("");$(target).focus();
+}
 function setPickSide(side){
   const wasPicking=!!app.pickSide;
-  app.pickSide=side;$("pick-banner").hidden=!side;$("pick-banner-text").textContent=side?"Select "+(side==="origin"?"origin":"destination")+" on the map.":"";
-  for(const k of ["origin","destination"])$("pick-"+k).setAttribute("aria-pressed",String(k===side));
+  app.pickSide=side;$("pick-banner").hidden=!side;$("pick-banner-text").textContent=side?"Select "+(side==="origin"?"origin":"destination")+" · tap or press Enter at center.":"";
+  $("pick-point").setAttribute("aria-pressed",String(!!side&&side!=="board"));
+  MAP?.setPicking?.(!!side);
   if(side){pickStatus(isMultimodal()?"Click the map to choose a journey endpoint.":"Click the map to choose a point, then select an indexed stop from the nearest list.");collapseForMap();$("map").focus?.();notify("");}
   else {pickStatus("");syncJourneySheetVisibility();}
   if(wasPicking!==!!side&&app.displayedJourney&&compactSheetLayout())MAP?.reset?.();
@@ -1210,7 +1339,7 @@ function updateSummary(){
     if(!stop)return null;
     const label=side==="origin"?"From: ":"To: ";
     if(isMultimodal()&&stop.access_point&&app.pointLandmarks[side])return label+txt(app.pointLandmarks[side].name)+" → "+txt(stop.name)+" ("+Math.round(stop.access_shift_m)+" m straight-line shift; gap excluded, entrance unverified)";
-    if(isAutoPoint())return label+(stop.coordinate_basis==="indexed_stop_coordinate"?"indexed bus stop":stop.requestedPlace?"public place anchor, entrance unverified":"map pin");
+    if(isAutoPoint())return label+(stop.metro_stop_id?"indexed metro station":stop.coordinate_basis==="indexed_stop_coordinate"?"indexed bus stop":stop.requestedPlace?"public place anchor, entrance unverified":"map pin");
     const distance=Number.isFinite(stop.distance_m)?(" · "+Math.round(stop.distance_m)+" m straight-line from "+(point?.requestedPlace?txt(point.name,"place"):"pin")+"; walking not verified"):"";
     return label+txt(stop.name,stop.stop_id)+distance+(isMultimodal()&&stop.coordinate_basis==="representative_point"?" · representative point, entrance unverified":isAutoPoint()&&stop.coordinate_basis==="indexed_stop_coordinate"?" · indexed bus stop":"");
   }).filter(Boolean);
@@ -1258,14 +1387,14 @@ function showCandidates(side,data,nearby=false){
   focusRunResult(root.querySelector?.("button"));
 }
 function searchKind(){return isAutoPoint()?"catalog":isMultimodal()||$("search-kind").value==="places"?"places":"stops";}
-function searchStatus(){return isAutoPoint()?"Searching local places and bus stops…":searchKind()==="places"?"Searching offline places…":"Searching indexed stops…";}
+function searchStatus(){return isAutoPoint()?"Searching local places and stops…":searchKind()==="places"?"Searching offline places…":"Searching indexed stops…";}
 function updateSearchKind(){
   const places=searchKind()==="places",catalog=isAutoPoint();
   if(isMultimodal())$("search-kind").value="places";
   else app.singleSearchKind=$("search-kind").value;
   for(const side of ["origin","destination"]){
-    $(side+"-query").placeholder=catalog?"Place or bus stop":places?"Search named place":"Search stop or station";
-    const label="Search "+side+" "+(catalog?"places and bus stops":places?"places":"stops");
+    $(side+"-query").placeholder=catalog?(recommending()?"Place, stop or station":"Place or bus stop"):places?"Search named place":"Search stop or station";
+    const label="Search "+side+" "+(catalog?(recommending()?"places, stops and stations":"places and bus stops"):places?"places":"stops");
     $("search-"+side).setAttribute("aria-label",label);
     $("search-"+side).title=label;
   }
@@ -1421,12 +1550,14 @@ function pointCatalogCurrent(side,query,generation){
 function showPointCatalog(side,data,query,generation,suggested=false){
   if(!pointCatalogCurrent(side,query,generation))return;
   const root=clear("search-results");root.hidden=false;
-  add(root,"p","Choose a place or exact indexed bus stop. Place anchors are not verified entrances.","small muted");
+  add(root,"p","Choose a local match. Place anchors are not verified entrances.","small muted");
   if(data.availability?.gazetteer===false)add(root,"p","Local place search unavailable.","tiny muted");
   if(data.availability?.bus_stops===false)add(root,"p","Local bus stop index unavailable.","tiny muted");
-  const valid=c=>["public_place","indexed_bus_stop"].includes(c.entry_type)&&
+  if(data.availability?.metro_stops===false)add(root,"p","Metro station index unavailable.","tiny muted");
+  const valid=c=>(["public_place","indexed_bus_stop"].includes(c.entry_type)||
+    (recommending()&&!suggested&&c.entry_type==="indexed_metro_stop"))&&
     typeof c.name==="string"&&c.name&&Number.isFinite(c.lat)&&Number.isFinite(c.lon)&&Math.abs(c.lat)<=90&&Math.abs(c.lon)<=180&&
-    (c.entry_type!=="indexed_bus_stop"||(typeof c.stop_id==="string"&&c.stop_id&&c.coordinate_basis==="indexed_stop_coordinate"));
+    (c.entry_type==="public_place"||(typeof c.stop_id==="string"&&c.stop_id&&c.coordinate_basis==="indexed_stop_coordinate"));
   const candidates=list(data.candidates).filter(valid);
   // Spelling results can never be mixed into ordinary matches or promoted
   // from an unsolicited response. Only a fresh explicit request can show them.
@@ -1455,12 +1586,12 @@ function showPointCatalog(side,data,query,generation,suggested=false){
     const choice=add(root,"button",null,"stop-choice place-choice");choice.type="button";
     if(!candidates.length)choice.classList.add("point-spelling-choice");
     add(choice,"strong",item.name);
-    const stop=item.entry_type==="indexed_bus_stop";
-    add(choice,"span",stop?"Indexed bus stop · boarding/alighting point unverified":human(item.kind)+" · Public place"+(item.coordinate_basis==="representative_point"?" · representative point":""));
+    const metro=item.entry_type==="indexed_metro_stop",stop=metro||item.entry_type==="indexed_bus_stop";
+    add(choice,"span",metro?"Metro station "+item.stop_id+" · entrance unverified":stop?"Indexed bus stop "+item.stop_id+" · boarding/alighting unverified":human(item.kind)+" · Public place"+(item.coordinate_basis==="representative_point"?" · representative point":""));
     if(!candidates.length)add(choice,"span",txt(item.source,"Local public index")+(stop&&item.feed_version?" · "+txt(item.feed_version):"")+" · possible spelling");
     choice.addEventListener("click",()=>{
       if(app.busy||!pointCatalogCurrent(side,query,generation))return;
-      run("Selecting journey point…",async()=>assignPoint(side,{...item,requestedPlace:!stop}));
+      run("Selecting journey point…",async()=>assignPoint(side,{...item,requestedPlace:!stop}),()=>$(app.activeSide+"-query"));
     });
   }
   focusRunResult(root.querySelector?.("button"));
@@ -1472,7 +1603,7 @@ async function search(side,suggested=false,previousLiteral=null){
   if(kind==="catalog"){
     const generation=++pointCatalogGeneration;
     try{
-      const data=await api("point-catalog",{query:q,limit:8,...(suggested?{suggestions:true}:{})});
+      const data=await api("point-catalog",{query:q,limit:8,...(suggested?{suggestions:true}:recommending()?{include_metro:true}:{})});
       if(pointCatalogCurrent(side,q,generation))showPointCatalog(side,data,q,generation,suggested);
     }catch(error){
       // Allow an explicit retry from the last literal result if transport
@@ -1488,13 +1619,16 @@ async function search(side,suggested=false,previousLiteral=null){
 }
 function assignPoint(side,point){
   if(!point||!Number.isFinite(point.lat)||!Number.isFinite(point.lon)||Math.abs(point.lat)>90||Math.abs(point.lon)>180)throw new Error("Choose a valid latitude and longitude.");
-  const indexed=isAutoPoint()&&point.entry_type==="indexed_bus_stop"&&point.coordinate_basis==="indexed_stop_coordinate";
-  const name=indexed?txt(point.name,"Indexed bus stop"):point.requestedPlace?txt(point.name,"Named place"):side==="origin"?"From pin":"To pin";
-  app[side]={lat:point.lat,lon:point.lon,name,requestedPlace:point.requestedPlace===true,coordinate_basis:point.coordinate_basis,kind:point.kind};
+  const metro=recommending()&&point.entry_type==="indexed_metro_stop";
+  const indexed=isAutoPoint()&&(metro||point.entry_type==="indexed_bus_stop")&&point.coordinate_basis==="indexed_stop_coordinate";
+  const other=app[side==="origin"?"destination":"origin"];
+  const pin=other?.name==="Map pin A"?"Map pin B":"Map pin A";
+  const name=indexed?txt(point.name,"Indexed bus stop"):point.requestedPlace?txt(point.name,"Named place"):pin;
+  app[side]={lat:point.lat,lon:point.lon,name,...(indexed?{[metro?"metro_stop_id":"stop_id"]:point.stop_id}:{}),requestedPlace:point.requestedPlace===true,coordinate_basis:point.coordinate_basis,kind:point.kind};
   app.pointLandmarks[side]=point.requestedPlace===true&&typeof point.kind==="string"&&typeof point.coordinate_basis==="string"?{name,kind:point.kind,lat:point.lat,lon:point.lon,coordinate_basis:point.coordinate_basis}:null;
   app.requestedPins[side]=coord(app[side]);app.pendingPin=null;app.activeSaved=null;
   $(side+"-query").value=name;
-  clearSearch();setPickSide(null);clearPlan();setSearchCollapsed(false);updateSummary();$(side+"-query").focus();
+  clearSearch();setPickSide(null);clearPlan();setSearchCollapsed(false);updateSummary();activeEndpoint(side==="origin"&&!app.destination?"destination":side);
 }
 function assignMappedAccess(side,c,landmark){
   if(!isMultimodal()||app.pointLandmarks[side]!==landmark||!Number.isFinite(c?.lat)||!Number.isFinite(c?.lon)||Math.abs(c.lat)>90||Math.abs(c.lon)>180||!Number.isFinite(c.straight_line_m))return;
@@ -1502,7 +1636,7 @@ function assignMappedAccess(side,c,landmark){
   app[side]={lat:c.lat,lon:c.lon,name,access_point:true,access_shift_m:c.straight_line_m,coordinate_basis:"mapped_access_point"};
   app.requestedPins[side]=coord(app[side]);app.pendingPin=null;app.activeSaved=null;$(side+"-query").value=name;
   $("point-network").value="bus_only";$("bus-transfer-opt-in").checked=false;clearSearch();setPickSide(null);clearPlan();setSearchCollapsed(false);updateSummary();
-  notify("Mapped point selected — Bus + Walk only. The gap from the original landmark is excluded.");$(side+"-query").focus();
+  notify("Mapped point selected. The gap from the original landmark is excluded.");$(side+"-query").focus();
 }
 async function findMappedAccess(side,radius=400){
   const landmark=app.pointLandmarks[side];if(!landmark||!isMultimodal())throw new Error("Select a named landmark first.");
@@ -1552,7 +1686,9 @@ function showDateNote(){
 }
 function showSaveSelection(){
   const mixed=isMultimodal(),chosen=mixed?distinctPoints():distinctStops();
-  $("save-selection-caption").textContent=chosen?(mixed?profileNetworkLabel(pointScopePayload()):human(selectedMode()))+" · "+txt(app.origin?.name)+" → "+txt(app.destination?.name):"Select From and To on the map first.";
+  const label=recommending()?(transportFilter()?human(transportFilter())+" only":"Automatic"):
+    mixed?profileNetworkLabel(pointScopePayload()):human(selectedMode());
+  $("save-selection-caption").textContent=chosen?label+" · "+txt(app.origin?.name)+" → "+txt(app.destination?.name):"Select From and To on the map first.";
   if(chosen&&adaptedPoint())for(const [side,a] of Object.entries(pointAccessMetadata()))$("save-selection-caption").textContent+=" · "+(side==='origin'?'From: ':'To: ')+a.landmark.name+" ("+a.gap_m+" m gap excluded)";
   $("save-arrive-by-label").hidden=!mixed;
   $("save-form-note").textContent=isAutoPoint()?"Automatic place-to-place routes are temporary. Saving and watching are unavailable.":adaptedPoint()?"Chosen mapped points, original landmarks, straight-line gaps and bus-transfer preference are stored locally. Gaps are excluded from journey timing; entrances unverified. No automatic checks or Gemini sharing.":mixed?"Point names and coordinates, preferred departure and deadline are kept locally. No automatic check, history, or Gemini sharing.":"The chosen mode, exact stops, arrive-by preference and transfer limit are saved.";
@@ -1650,7 +1786,7 @@ async function loadState(preferredName=null){
 }
 async function openSaved(){
   const c=selectedSaved();if(!c)throw new Error("Select a saved trip.");
-  $("commute-mode").value=c.mode;$("point-network").value="mixed";$("bus-transfer-opt-in").checked=false;app.pointLandmarks={origin:null,destination:null};$("search-kind").value=app.singleSearchKind;updateSearchKind();
+  previousMode=$("commute-mode").value=c.mode;$("point-network").value="mixed";$("bus-transfer-opt-in").checked=false;app.pointLandmarks={origin:null,destination:null};$("search-kind").value=app.singleSearchKind;updateSearchKind();
   if(isPointProfile(c)){
     app.origin={...c.origin,name:txt(c.origin.name,"Saved origin point")};
     app.destination={...c.destination,name:txt(c.destination.name,"Saved destination point")};
@@ -1683,13 +1819,14 @@ function updateJourneyChoices(index){
   if(journeys.length<2)return;
   journeys.forEach((j,i)=>{
     const legs=list(j.legs), first=legs[0], last=legs.at(-1);
-    const route=legs.map(l=>l.route_number||transitModeLabel(l)).join(" → ");
+    const route=legs.map(l=>recommending()?transitModeLabel(l):l.route_number||transitModeLabel(l)).join(" → ");
     const instant=(exact,window)=>window==null?exact:window.length===2&&window[0]===window[1]?window[0]:null;
     const start=instant(first?.departure,first?.departure_window);
     const end=j.walks?instant(j.arrival,j.arrival_window):instant(last?.arrival,last?.arrival_window);
-    const depart=datetimeInput(start), arrive=datetimeInput(end);
-    const times=depart&&arrive?depart.slice(11)+"–"+(depart.slice(0,10)===arrive.slice(0,10)?arrive.slice(11):timeLocal(end)):"Time window";
-    const option=add(select,"option",(i+1)+" · "+times+" · "+route);
+    const depart=datetimeInput(start), arrive=datetimeInput(displayArrival(end));
+    const times=depart&&arrive?depart.slice(11)+"–"+(depart.slice(0,10)===arrive.slice(0,10)?arrive.slice(11):timeLocal(displayArrival(end))):"Time window";
+    const duration=Number.isFinite(j.total_elapsed_seconds)?Math.ceil(j.total_elapsed_seconds/60)+" min · ":"";
+    const option=add(select,"option",(i+1)+" · "+duration+times+" · "+route);
     option.value=String(i);
   });
   select.value=String(index);
@@ -1818,7 +1955,10 @@ function sameStopBusWait(journey){
   if(t.kind!=="same_stop_wait"||legs.length!==2||legs.some(l=>l.mode!=="bus")||typeof t.from_stop_id!=="string"||!t.from_stop_id||t.from_stop_id!==t.to_stop_id||legs[0].to_stop_id!==t.from_stop_id||legs[1].from_stop_id!==t.to_stop_id)return null;
   return {...t,stop_name:txt(legs[0].to_stop_name,txt(legs[1].from_stop_name,"Indexed transfer stop"))};
 }
-function multiJourneyLabel(journey){return multiModeLabel(journey.mode)+(sameStopBusWait(journey)||journey?.transfer?.kind==="walking_stop_change"?" · 1 bus change":"");}
+function multiJourneyLabel(journey){
+  const exact=list(journey.walks).length===2&&journey.walks.every(w=>w.type==="exact_indexed_stop");
+  const label=exact&&journey.mode!=="mixed"?human(journey.mode):multiModeLabel(journey.mode);
+  return label+(sameStopBusWait(journey)||journey?.transfer?.kind==="walking_stop_change"?" · 1 bus change":"");}
 function multiSteps(journey){
   const walks=list(journey.walks),legs=list(journey.legs),transfers=walks.filter(w=>w.kind==="transfer");
   const steps=walks.filter(w=>w.kind==="access").map(w=>({walk:w})),wait=sameStopBusWait(journey);
@@ -1840,7 +1980,11 @@ function multiWalkCard(parent,walk){
   const label=multiStepLabel({walk});
   add(el,"strong",label,"multimodal-mode");
   if(walk.from?.name||walk.to?.name)add(el,"p",txt(walk.from?.name,"Point")+" → "+txt(walk.to?.name,"Point"));
-  if(walk.type==="exact_indexed_stop"){add(el,"p","Exact indexed stop coordinate. No walking path claimed; physical boarding and entrance unverified.","tiny muted");return;}
+  if(walk.type==="exact_indexed_stop"){
+    add(el,"p","Exact indexed stop coordinate. No walking path claimed; physical boarding and entrance unverified.","tiny muted");
+    if(walk.station_access_allowance_seconds>0)add(el,"p",Math.ceil(walk.station_access_allowance_seconds/60)+" min assumed for station "+walk.station_access_kind+".","small");
+    return;
+  }
   const estimate=Number.isFinite(walk.estimated_seconds)?Math.ceil(walk.estimated_seconds/60)+" min estimated":null;
   const distance=Number.isFinite(walk.distance_m)?Math.round(walk.distance_m)+" m mapped path":null;
   const timeframe=walk.departure||walk.arrival?scheduleTime(walk.departure,walk.departure_window)+" → "+scheduleTime(walk.arrival,walk.arrival_window):null;
@@ -1877,22 +2021,41 @@ function decisionIndices(result){
   return {recommended:valid(decision.recommended_index)?decision.recommended_index:null,
     scheduleBest:valid(decision.schedule_best_index)?decision.schedule_best_index:valid(result?.selected)?result.selected:null};
 }
-function pointArrivalText(journey){const win=journey.arrival_window;return scheduleTime(journey.arrival,isAutoPoint()&&Array.isArray(win)&&win.length===2&&win[0]===win[1]?null:win);}
+// Do not display an estimated arrival earlier than its conservative bound
+// just because the card uses minute precision. The API keeps full instants.
+function displayArrival(value){
+  const date=asDate(value);
+  return recommending()&&date?new Date(Math.ceil(date.getTime()/60000)*60000).toISOString():value;
+}
+function pointArrivalText(journey){
+  const win=journey.arrival_window;
+  if(Array.isArray(win)&&win.length===2&&win[0]!==win[1])
+    return scheduleTime(null,[win[0],displayArrival(win[1])]);
+  return scheduleTime(displayArrival(journey.arrival||win?.[1]),null);
+}
 function showMultiOptionMap(journey,index,selected){
   updateJourneyChoices(index);
   changeDisplayedJourney(journey,"multimodal");app.viewingAlternative=index!==selected;MAP?.setPlan(journey);
   $("journey-title").textContent=multiJourneyLabel(journey);
   const ranking=decisionIndices(app.lastCheck);
-  const category=index===ranking.recommended?(isAutoPoint()?"":"Recommended · "):ranking.recommended===null?"Inspection · ":"";
+  const category=index===ranking.recommended?(recommending()?"Fastest supported · ":"Recommended · "):ranking.recommended===null?"For review · ":"Alternative · ";
   const due=journey.scheduled_deadline_status==="schedule_suggests_within_deadline"?"Within deadline estimate":journey.scheduled_deadline_status==="schedule_suggests_after_deadline"?"After deadline estimate":isAutoPoint()?"Schedule only":"Estimated timing";
-  $("journey-caption").textContent=(isAutoPoint()?"":category)+"Option "+(index+1)+" · "+due+(app.lastCheck?.coverage?.search_truncated?" · partial search":"")+" · arrival unverified";
+  $("journey-caption").textContent=category+"Option "+(index+1)+" · "+due+(app.lastCheck?.coverage?.search_truncated?" · partial search":"")+" · arrival unverified";
   const root=clear("journey-summary");
   const title=add(root,"div",null,"summary-route");add(title,"strong",txt(app.origin?.name,"From")+" → "+txt(app.destination?.name,"To"));
-  add(root,"p","Estimated arrival · "+pointArrivalText(journey),"summary-estimate");
+  const elapsed=Number.isFinite(journey.total_elapsed_seconds)?Math.ceil(journey.total_elapsed_seconds/60)+" min total · ":"";
+  add(root,"p",elapsed+"Estimated arrival · "+pointArrivalText(journey),"summary-estimate");
+  if(recommending()){
+    const first=journey.legs[0];
+    const board=scheduleTime(first.departure,first.departure_window);
+    add(root,"p","Board "+transitModeLabel(first)+" · "+board,"summary-boarding");
+    add(root,"p",ranking.recommended===null?app.lastCheck.decision.reason:
+      "Total includes scheduled waits, walks and changes.","small muted");
+  }
   showJourneyContext(root,journey);
   add(root,"p",multiSteps(journey).map(s=>s.wait?"Change bus":s.walk?s.walk.type==="exact_indexed_stop"?(s.walk.kind==="access"?"At boarding stop":"At alighting stop"):s.walk.kind==="transfer"?"Change on foot":"Walk":transitModeLabel(s.leg)).join(" → "),"summary-mode small muted");
-  add(root,"p","Departure · "+scheduleTime(journey.depart_at,null)+(app.lastCheck?.coverage?.search_truncated?" · partial search":"")+" · arrival unverified","summary-technical small muted");
-  if(list(journey.legs).some(leg=>leg.geometry?.type!=="gtfs_shape"))add(root,"p",isAutoPoint()?"Some bus shapes unavailable; indexed stops shown.":"Published route shape unavailable for one or more legs; indexed stops only, no guessed transit line.","summary-technical small muted");
+  add(root,"p","Requested departure · "+scheduleTime(journey.depart_at,null)+(app.lastCheck?.coverage?.search_truncated?" · partial search":"")+" · arrival unverified","summary-technical small muted");
+  if(!recommending()&&list(journey.legs).some(leg=>leg.geometry?.type!=="gtfs_shape"))add(root,"p",isAutoPoint()?"Some route shapes unavailable; indexed stops shown.":"Published route shape unavailable for one or more legs; indexed stops only, no guessed transit line.","summary-technical small muted");
   if(adaptedPoint()){const labels=["origin","destination"].map(side=>app[side]?.access_point&&app.pointLandmarks[side]?txt(app.pointLandmarks[side].name)+" ("+Math.round(app[side].access_shift_m)+" m straight-line shift)":null).filter(Boolean);add(root,"p","Original landmark: "+labels.join(" · ")+" — gaps excluded from route and timing. Entrances unverified.","access-gap-note");}updateControls();
   if(typeof requestAnimationFrame==="function")requestAnimationFrame(()=>MAP?.reset());else MAP?.reset();
 }
@@ -1905,16 +2068,17 @@ function showMultiSchedule(result){
   for(const [index,j] of journeys.entries()){
     const card=add(el,"article",null,"record multimodal-option");
     add(card,"h3","Option "+(index+1)+" · "+multiJourneyLabel(j));
-    if(index===ranking.scheduleBest)badge(card,"SCHEDULE BEST");
-    if(index===ranking.recommended)badge(card,isAutoPoint()?"SCHEDULE ESTIMATE":"RECOMMENDED");
+    if(index===ranking.scheduleBest&&!recommending())badge(card,"SCHEDULE BEST");
+    if(index===ranking.recommended)badge(card,recommending()?"FASTEST SUPPORTED":isAutoPoint()?"SCHEDULE ESTIMATE":"RECOMMENDED");
     const assessment=list(result.decision?.candidate_assessments).find(a=>a.index===index);
     if(assessment){
       kv(card,[["Deadline",assessment.deadline_status?human(assessment.deadline_status):null],
         ["Live evidence",assessment.live_state?human(assessment.live_state):null],
         ["Reported disruption",assessment.disrupted===true?"Yes":null]]);
     }
+    if(Number.isFinite(j.total_elapsed_seconds))add(card,"p",Math.ceil(j.total_elapsed_seconds/60)+" min from requested departure","route-name");
     add(card,"p","Estimated arrival: "+pointArrivalText(j),"route-name");
-    if(j.scheduled_deadline_status)add(card,"p","Deadline: "+human(j.scheduled_deadline_status),"tiny muted");
+    if(j.scheduled_deadline_status&&j.scheduled_deadline_status!=="not_requested")add(card,"p","Deadline: "+human(j.scheduled_deadline_status),"tiny muted");
     for(const step of multiSteps(j)){
       if(step.wait)multiBusWaitCard(card,step.wait);else if(step.walk)multiWalkCard(card,step.walk);else multiTransitCard(card,step.leg);
     }
@@ -1947,7 +2111,17 @@ function multimodalResult(result,sent){
   add(decision,"h3",txt(result.decision?.title,index===null?"No supported route":"Review estimated journey"));
   add(decision,"p",txt(result.decision?.reason,txt(result.message,index===null?"No verified door-to-door routing option is available for these points.":"Schedules and mapped walking paths are estimates, not guaranteed arrival.")));
   if(result.decision?.next_step)add(decision,"p",result.decision.next_step,"next");
-  if(ranking.scheduleBest!==null||ranking.recommended!==null){
+  if(recommending()&&journeys.length>1){
+    const listEl=add(decision,"ol",null,"option-comparison");
+    for(const journey of journeys){
+      const total=Math.ceil(journey.total_elapsed_seconds/60);
+      const walking=Math.ceil(journey.total_walk_estimated_seconds/60);
+      const change=journey.transfers?"one change":"direct";
+      const late=journey.scheduled_deadline_status==="schedule_suggests_after_deadline";
+      add(listEl,"li",journey.legs.map(transitModeLabel).join(" → ")+" · "+total+" min · "+change+
+        (walking?" · "+walking+" min walking":"")+(late?" · after deadline":""));
+    }
+  }else if(!recommending()&&(ranking.scheduleBest!==null||ranking.recommended!==null)){
     kv(decision,[["Schedule best",ranking.scheduleBest!==null?"Option "+(ranking.scheduleBest+1):"None"],
       [isAutoPoint()?"Schedule estimate":"Recommended",ranking.recommended!==null?"Option "+(ranking.recommended+1):"No supported recommendation"]]);
     if(ranking.recommended!==null&&ranking.scheduleBest!==null&&ranking.recommended!==ranking.scheduleBest)add(decision,"p","Recommendation differs from the published timetable's fastest estimate. It is still not a live arrival guarantee.","notice");
@@ -1974,8 +2148,13 @@ function multimodalResult(result,sent){
     changeDisplayedJourney(null,null);MAP?.setPlan(null);clear("journey-summary");
     $("journey-title").textContent=txt(result.decision?.title,"No supported journey");
     $("journey-caption").textContent=txt(result.decision?.reason,txt(result.message,"Try different points, time or a single transport mode."));
+    if(result.decision?.next_step)add($("journey-summary"),"p",result.decision.next_step,"small");
+    const edit=add($("journey-summary"),"button","Change departure time","secondary");
+    edit.type="button";edit.addEventListener("click",()=>{
+      setSearchCollapsed(false);$("trip-options").open=true;$("depart-at").focus();
+    });
     if(adaptedPoint())savedGapNote($("journey-summary"),{origin:app.origin,destination:app.destination,...pointScopePayload()});
-    if(app.pointLandmarks.origin||app.pointLandmarks.destination){const b=add($("journey-summary"),"button","Choose mapped access points","secondary");b.type="button";b.addEventListener("click",()=>{setSheetExpanded(false);setSearchCollapsed(false);$(app.pointLandmarks.origin?"access-origin":"access-destination").focus();});}
+    if(transportFilter()!=="metro"&&available("bus")&&app.state?.walking_available&&(app.pointLandmarks.origin||app.pointLandmarks.destination)){const b=add($("journey-summary"),"button","Choose mapped access points","secondary");b.type="button";b.addEventListener("click",()=>{setSheetExpanded(false);setSearchCollapsed(false);$(app.pointLandmarks.origin?"access-origin":"access-destination").focus();});}
     updatePins();
   }
   collapseForMap();updateControls();
@@ -1984,13 +2163,13 @@ function autoPointResult(result,sent){
   const journeys=list(result.journeys),valid=i=>Number.isInteger(i)&&i>=0&&i<journeys.length;
   const selected=valid(result.selected)?result.selected:null,recommended=valid(result.recommended_index)?result.recommended_index:null;
   if(result.network!=="bus_only"||result.live_requested!==false||result.saved_profile!==false)throw new Error("Unexpected automatic bus planning scope.");
-  const noOption=result.status==="partial_no_option"?"No option in bounded search":result.status==="unavailable"?"Local planning data unavailable":"No supported journey";
+  const noOption=result.status==="partial_no_option"?"Search incomplete · try another time or mapped access point":result.status==="unavailable"?"Local planning data unavailable":"No supported journey";
   const title=journeys.length?(recommended===null&&result.arrive_by?"No checked journey fits deadline":"Schedule-based journey options"):noOption;
   const reason=journeys.length?(recommended===null&&result.arrive_by?"All returned estimates arrive after the chosen deadline.":"Published bus times and mapped pedestrian estimates, not guaranteed arrivals."):txt(result.reason,"No complete verified option was returned; this does not show service is absent.");
   multimodalResult({...result,selected,decision:{title,reason,schedule_best_index:selected,recommended_index:recommended}},sent);
 }
 async function check(remember=false,forceLive=false,stress=false){
-  if(stress&&(!isAutoPoint()||app.live||remember||forceLive))return;
+  if(stress&&(selectedMode()!=="auto_point_bus"||app.live||remember||forceLive))return;
   clearStress("point-stress-output");
   if(isAutoPoint()&&app.live)stopLive("");
   clearWalkTransferResults();clearBoardPath();const req=planInputs(forceLive);
@@ -2001,11 +2180,13 @@ async function check(remember=false,forceLive=false,stress=false){
     if(req.endpoint==="check-point-commute"&&result.point_commute&&((result.point_commute.revision&&app.activeSaved?.revision&&result.point_commute.revision!==app.activeSaved.revision)||!profilePointMatch(result.point_commute))){
       throw new Error("The saved point commute changed. Reopen it from Saved before checking again.");
     }
-    if(req.endpoint==="auto-point-bus"){
+    if(["recommend","auto-point-bus"].includes(req.endpoint)){
       if(!isAutoPoint()||scopeVersion!==app.scopeVersion||app.page!=="live"||document.hidden||(stress&&stressGeneration!==pointStressGeneration))return;
       let current;try{current=planInputs();}catch{return;}
       if(JSON.stringify(current.payload)!==JSON.stringify(req.payload))return;
-      autoPointResult(result,req);if(stress){renderStress("point-stress-output",result);if(ownsFocus(runFocus))setSheetExpanded(true);else $("view-evidence").textContent="View delay comparison";}
+      if(req.endpoint==="recommend")multimodalResult(result,req);
+      else autoPointResult(result,req);
+      if(stress){renderStress("point-stress-output",result);if(ownsFocus(runFocus))setSheetExpanded(true);else $("view-evidence").textContent="View delay comparison";}
     }else if(["multimodal","check-point-commute"].includes(req.endpoint))multimodalResult(result,req);else planResult(result,req,previous);}
   catch(e){if(stress&&(scopeVersion!==app.scopeVersion||stressGeneration!==pointStressGeneration||app.page!=="live"||document.hidden))return;clearPlan();throw e;}
 }
@@ -2326,9 +2507,9 @@ async function retryStreetMap(){
   finally{app.streetRetryBusy=false;renderStreetStatus();}
 }
 // Street map tiles use the saved preference; transit data and search remain separate.
-try{app.streetOnline=localStorage.getItem("transitsense-street-online")!=="false";}catch{}
+try{app.streetOnline=localStorage.getItem("transitsense-street-online")==="true";}catch{}
 $("street-online").checked=app.streetOnline;
-MAP?.mount($("map"),{preferOnline:app.streetOnline,onBasemapStatus:renderStreetStatus,onStop:openMapStop,onPick(point){if(!app.pickSide)return;const side=app.pickSide;if(side==="board"){run("Finding nearby indexed bus stops…",()=>findBoardNearby(point));return;}run(isMultimodal()?"Selecting journey point…":"Finding indexed stops near your pin…",()=>nearby(side,point));},onMarker:displayMarker,status(message){
+MAP?.mount($("map"),{preferOnline:app.streetOnline,onBasemapStatus:renderStreetStatus,onStop:openMapStop,onPick(point){if(!app.pickSide)return;const side=app.pickSide;if(side==="board"){run("Finding nearby indexed bus stops…",()=>findBoardNearby(point));return;}run(isMultimodal()?"Selecting journey point…":"Finding indexed stops near your pin…",()=>nearby(side,point),()=>$(app.activeSide+"-query"));},onMarker:displayMarker,status(message){
   if(typeof message==="string"&&message)notify(message);
 }});
 let preference="system";try{preference=localStorage.getItem("transitsense-appearance")||"system";}catch{}
@@ -2398,10 +2579,11 @@ $("stop-board-panel").addEventListener("toggle",()=>{if(!$("stop-board-panel").o
 $("marker-prev").addEventListener("click",()=>changeMarkerPage(-1));
 $("marker-next").addEventListener("click",()=>changeMarkerPage(1));
 $("zoom-in").addEventListener("click",()=>MAP?.zoom(1));$("zoom-out").addEventListener("click",()=>MAP?.zoom(-1));$("map-reset").addEventListener("click",()=>MAP?.reset());
-$("cancel-pick").addEventListener("click",()=>{setPickSide(null);setSearchCollapsed(false);notify("");});
+$("cancel-pick").addEventListener("click",cancelPick);
+$("pick-point").addEventListener("click",()=>setPickSide(app.activeSide));
 document.addEventListener("keydown",event=>{
-  if(event.key!=="Escape"||$("settings-dialog").open||app.page!=="live")return;
-  if(app.pickSide){setPickSide(null);setSearchCollapsed(false);notify("");}
+  if(event.key!=="Escape"||$("chat-dialog").open||$("settings-dialog").open||app.page!=="live")return;
+  if(app.pickSide)cancelPick();
   else if(liveSheetExpanded()){
     if(!$("marker-info").hidden){if(clearMarkerInfo(true))return;}
     else expandLiveInfo(false);
@@ -2413,12 +2595,12 @@ document.addEventListener("keydown",event=>{
 window.addEventListener?.("resize",()=>{syncMapKeyboard();syncJourneySheetVisibility();});
 function focusPageContent(event){
   event.preventDefault();
-  if(app.page==='live'){if($('search-body').hidden){setSearchCollapsed(false);setSheetExpanded(false);}$('search-title').focus?.({preventScroll:true});}
+  if(app.page==='live'){if(app.pickSide)cancelPick();if($('search-body').hidden){setSearchCollapsed(false);setSheetExpanded(false);}$('search-title').focus?.({preventScroll:true});}
   else $(app.page==='saved'?'saved-title':'agent-title').focus?.({preventScroll:true});
 }
 $('skip-main')?.addEventListener('click',focusPageContent);
 document.querySelector('.brand')?.addEventListener('click',focusPageContent);
-$("toggle-search").addEventListener("click",()=>{const collapsed=$("search-body").hidden;setSearchCollapsed(!collapsed);if(collapsed)setSheetExpanded(false);});
+$("toggle-search").addEventListener("click",()=>{if(app.pickSide){cancelPick();return;}const collapsed=$("search-body").hidden;setSearchCollapsed(!collapsed);if(collapsed)setSheetExpanded(false);});
 $("view-evidence").addEventListener("click",()=>setSheetExpanded($("sheet-detail").hidden));
 $("expand-sheet").addEventListener("click",()=>setSheetExpanded($("sheet-detail").hidden));
 $("live-tab").addEventListener("click",()=>setPage("live"));$("saved-tab").addEventListener("click",()=>setPage("saved"));$("agent-tab").addEventListener("click",()=>setPage("agent"));
@@ -2426,8 +2608,14 @@ $("back-to-map").addEventListener("click",()=>setPage("live"));
 $("save-trip-shortcut").addEventListener("click",()=>{if(isAutoPoint())return;setPage("saved");$("commute-name").focus();});
 $("refresh-state").addEventListener("click",()=>run("Refreshing local data…",()=>loadState()));
 $("search-kind").addEventListener("change",updateSearchKind);
+let previousMode=selectedMode();
 $("commute-mode").addEventListener("change",()=>{
-  if(!isMultimodal())$("search-kind").value=app.singleSearchKind;updateSearchKind();
+  const keepEndpoints=recommending()&&previousMode.startsWith("recommend");
+  previousMode=selectedMode();
+  if(keepEndpoints){
+    clearSearch();setPickSide(null);clearPlan();updateSummary();return;
+  }
+  if(!isMultimodal())$("search-kind").value=app.singleSearchKind;activeEndpoint("origin");updateSearchKind();
   app.origin=app.destination=app.activeSaved=null;app.pointLandmarks={origin:null,destination:null};$("point-network").value="mixed";$("bus-transfer-opt-in").checked=false;app.requestedPins={origin:null,destination:null};app.pendingPin=null;$("origin-query").value=$("destination-query").value="";
   clearSearch();setPickSide(null);clearPlan();updateSummary();
 });
@@ -2435,7 +2623,7 @@ for(const side of ["origin","destination"]){
   $(side+"-query").addEventListener("input",()=>{app[side]=null;app.pointLandmarks[side]=null;app.requestedPins[side]=null;app.pendingPin=null;app.activeSaved=null;clearSearch();clearPlan();updateSummary();});
   $(side+"-query").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();if(!app.busy)run(searchStatus(),()=>search(side));}});
   $("search-"+side).addEventListener("click",()=>run(searchStatus(),()=>search(side)));
-  $("pick-"+side).addEventListener("click",()=>setPickSide(app.pickSide===side?null:side));
+  $(side+"-query").addEventListener("focus",()=>activeEndpoint(side));
   $("access-"+side).addEventListener("click",()=>run("Finding mapped access points…",()=>findMappedAccess(side)));
   $("coords-"+side).addEventListener("click",()=>run(isMultimodal()?"Selecting journey point…":"Finding nearby indexed stops…",()=>nearby(side,{lat:$("pin-lat").value===""?NaN:Number($("pin-lat").value),lon:$("pin-lon").value===""?NaN:Number($("pin-lon").value)})));
 }
@@ -2504,7 +2692,7 @@ $('auto-agent-focus').addEventListener('change',()=>clearCommuteAgentResult('Che
 $('auto-agent-depart').addEventListener('input',()=>clearCommuteAgentResult('Check the selected departure.',true));
 for(const id of ['auto-agent-live','auto-agent-model'])$(id).addEventListener('change',()=>clearCommuteAgentResult('Check with the selected evidence settings.'));
 $('auto-agent-run').addEventListener('click',checkCommuteAgent);
-$('auto-agent-open-saved').addEventListener('click',()=>{setPage('saved');$('auto-profile-panel').open=true;$('auto-profile-refresh').focus();});
+$('auto-agent-open-saved').addEventListener('click',()=>{$('chat-dialog').close();setPage('saved');$('auto-profile-panel').open=true;$('auto-profile-refresh').focus();});
 $("agent-commute").addEventListener("change",()=>{
   const c=selectedSaved("agent-commute"),now=datetimeInput(app.state?.now);$("agent-depart-at").value=c?.depart_time&&now?now.slice(0,10)+"T"+c.depart_time:now;
   placeholder("ask-output","No model request for this selection.");updateControls();
@@ -2516,7 +2704,7 @@ $("ask-button").addEventListener("click",()=>run("Running a bounded Gemini reque
 }));
 $("scenario").addEventListener("change",()=>placeholder("replay-output","Run the selected simulated scenario."));
 $("replay-button").addEventListener("click",()=>run("Running isolated simulated scenario…",async()=>showReplay(await api("replay",{scenario:$("scenario").value}))));
-document.addEventListener("visibilitychange",()=>{if(document.hidden){pointStressGeneration++;if(app.page==='agent'){autoAgent.reload=false;clearCommuteAgentResult('Tab paused. Check again when visible.',true);}clearWalkTransferResults();clearBoardLive();clearBoardWalkScope();clearAdvisor();clearAutoProfileResults();}updateAutoProfileControls();updateAdvisorControls();if(document.hidden&&app.live)stopLive("Live layer paused while this tab was hidden.");if(document.hidden&&watch.active)stopWatch("Watch stopped while this browser tab was hidden.");updateWatchControls();updateCommuteAgentControls();if(!document.hidden&&app.page==='agent')refreshCommuteAgentProfiles();});
+document.addEventListener("visibilitychange",()=>{if(document.hidden){pointStressGeneration++;if($('chat-dialog').open){autoAgent.reload=false;clearCommuteAgentResult('Tab paused. Check again when visible.',true);}clearWalkTransferResults();clearBoardLive();clearBoardWalkScope();clearAdvisor();clearAutoProfileResults();}updateAutoProfileControls();updateAdvisorControls();if(document.hidden&&app.live)stopLive("Live layer paused while this tab was hidden.");if(document.hidden&&watch.active)stopWatch("Watch stopped while this browser tab was hidden.");updateWatchControls();updateCommuteAgentControls();});
 window.addEventListener("pagehide",()=>{pointStressGeneration++;autoAgent.reload=false;clearCommuteAgentResult("Selection closed.",true);clearAutoProfileResults();clearWalkTransferResults();clearBoardLive();clearBoardWalkScope();clearAdvisor();if(app.live)stopLive("");if(watch.active)stopWatch("Watch ended when this page closed.");});
-setSearchCollapsed(false);setSheetExpanded(false);updateControls();
+updateSearchKind();setSearchCollapsed(false);setSheetExpanded(false);updateControls();
 run("Loading local schedules…",()=>loadState());

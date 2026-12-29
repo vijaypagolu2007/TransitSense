@@ -25,7 +25,7 @@ _ASSETS = {
     "/basemap/hyderabad.geojson": ("basemap/hyderabad.geojson", "application/geo+json; charset=utf-8"),
     "/vendor/maplibre-gl-csp-worker.js": ("vendor/maplibre-gl-csp-worker.js", "text/javascript; charset=utf-8"),
 }
-_ACTIONS = {"search", "save", "forget", "check", "ask", "replay", "plan", "multimodal", "nearby", "nearby-walk", "bus-walk-transfer", "auto-bus-walk-transfer","auto-bus-decision","save-auto-commute","list-auto-commutes","check-auto-commute","auto-commute-history","auto-commute-agent","auto-watch-start","auto-watch-refresh","auto-watch-status","auto-watch-stop","auto-departure-advisor","forget-auto-commute", "places", "point-catalog", "auto-point-bus", "map-snapshot", "save-point-commute", "check-point-commute", "forget-point-commute", "point-history", "departure-advisor", "watch-start", "watch-refresh", "watch-stop", "stop-board", "access-points"}
+_ACTIONS = {"recommend", "search", "save", "forget", "check", "ask", "replay", "plan", "multimodal", "nearby", "nearby-walk", "bus-walk-transfer", "auto-bus-walk-transfer","auto-bus-decision","save-auto-commute","list-auto-commutes","check-auto-commute","auto-commute-history","auto-commute-agent","auto-watch-start","auto-watch-refresh","auto-watch-status","auto-watch-stop","auto-departure-advisor","forget-auto-commute", "places", "point-catalog", "auto-point-bus", "map-snapshot", "save-point-commute", "check-point-commute", "forget-point-commute", "point-history", "departure-advisor", "watch-start", "watch-refresh", "watch-stop", "stop-board", "access-points"}
 _POST_PATHS = {"/api/" + action: action for action in _ACTIONS}
 _CSP = (
     "default-src 'self'; script-src 'self'; style-src 'self'; "

@@ -169,3 +169,24 @@
 .ts-map-board-stop{fill:#fff;stroke:#1664d9;stroke-width:3}
 
 .ts-map-access-preview{fill:#fff;stroke:#7b3fc6;stroke-width:3;stroke-dasharray:3 2}
+
+/* Leave the real snapshot untouched. A dashed edge and muted outer area
+   distinguish the end of local geography from empty streets. */
+.ts-map-coverage{
+  position:absolute;pointer-events:none;z-index:1;box-sizing:border-box;
+  border:2px dashed #61747e;box-shadow:0 0 0 100vmax #71899430;
+}
+.ts-map-root[data-picking="true"] :is(.ts-map-grid,.maplibregl-canvas){cursor:crosshair}
+.ts-map-root[data-picking="true"]::after{
+  content:"";position:absolute;z-index:3;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:22px;height:22px;pointer-events:none;border-radius:50%;border:2px solid #1348a3;
+  box-shadow:0 0 0 2px white,inset 0 0 0 2px white;
+  background:radial-gradient(circle,#1348a3 0 3px,white 3px 5px,transparent 5px);
+}
+.ts-map-place-label{fill:#485762}
+.ts-map-place-label[data-place-kind="water"]{fill:#225b70}
+.ts-map-place-label[data-place-kind="park"]{fill:#395f38}
+.map-workspace .ts-map-root .ts-map-attribution[data-credit-dock="map"]{
+  background:#fafbf5ec!important;padding:2px 5px;border-radius:4px;
+  font-size:11px;text-shadow:none;line-height:1.25;
+}

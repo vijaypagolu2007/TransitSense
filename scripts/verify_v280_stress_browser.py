@@ -7,7 +7,7 @@ import argparse,json
 from playwright.sync_api import sync_playwright
 from verify_v70_point_browser import service as point_service,select_point,prefs,expand_search
 from verify_v80_agent_browser import service as exact_service,PROFILE
-from verify_browser import start_page,wait_action,choose_stop,no_overflow,navbar_visible,touch_targets
+from verify_browser import start_page,select_journey_type,wait_action,choose_stop,no_overflow,navbar_visible,touch_targets
 from ui_fixture import server_context
 
 
@@ -31,7 +31,7 @@ def gate(browser,out,size,scheme):
     with point_service() as (svc,calls),server_context(svc) as origin:
         ctx,page,traffic,attempted,errors=start_page(browser,origin,size,scheme)
         try:
-            page.locator('#commute-mode').select_option('auto_point_bus')
+            select_journey_type(page, 'auto_point_bus')
             select_point(page,'origin','Origin Terminal','public_place');select_point(page,'destination','Destination Terminal','public_place')
             prefs(page,True,'15:00');base=wait_action(page,'#check-button','auto-point-bus');assert 'schedule_stress' not in base
             expand_search(page);page.locator('#trip-options summary').click()
@@ -45,6 +45,7 @@ def gate(browser,out,size,scheme):
     with exact_service(False) as (svc,calls,models,requests,ctrl,revision),server_context(svc) as origin:
         ctx,page,traffic,attempted,errors=start_page(browser,origin,size,scheme)
         try:
+            select_journey_type(page, 'bus')
             choose_stop(page,'origin','Fixture origin');choose_stop(page,'destination','Fixture destination')
             page.locator('#trip-options summary').click();page.locator('#depart-at').fill('2026-12-25T14:00');page.locator('#arrive-by').fill('18:00');page.locator('#trip-options summary').click()
             page.locator('#walk-transfer-panel > summary').click();page.locator('#walk-transfer-panel .stress-action summary').click()

@@ -14,7 +14,7 @@ import tempfile
 from unittest.mock import patch
 
 from ui_fixture import server_context
-from verify_browser import start_page,wait_action,no_overflow,navbar_visible,map_credit_visible
+from verify_browser import start_page,select_journey_type,wait_action,no_overflow,navbar_visible,map_credit_visible
 from test_v70_point_bus_auto import PointAutoTests, AT, ORIGIN, DEST, STOPS, seconds
 from transitsense.console import ConsoleService
 from transitsense import map_snapshot
@@ -87,7 +87,7 @@ def check(browser,out,size,scheme):
         page.on('request',lambda req:reqs.append((req.url.rsplit('/',1)[-1],req.post_data_json))
                 if req.method=='POST' and '/api/' in req.url else None)
         try:
-            page.locator('#commute-mode').select_option('auto_point_bus')
+            select_journey_type(page,'auto_point_bus')
             assert page.locator('#search-kind').is_hidden() and page.locator('#point-network-label').is_hidden()
             assert not page.locator('#bus-transfer-opt-in').is_checked()
             assert 'schedule' in page.locator('#index-indicator').inner_text().lower()
@@ -166,7 +166,7 @@ def check(browser,out,size,scheme):
             assert page.locator('#map').get_attribute('data-live-markers')=='0'
             no_overflow(page,stem);navbar_visible(page,stem);map_credit_visible(page,stem)
             page.screenshot(path=str(out/(stem+'-unsupported.png')),animations='disabled')
-            expand_search(page);page.locator('#commute-mode').select_option('bus')
+            expand_search(page);select_journey_type(page,'bus')
             assert page.locator('#search-kind').is_visible()
             page.locator('#origin-query').fill('Origin Terminal')
             legacy=wait_action(page,'#search-origin','search');assert any(x['name']=='Origin Terminal' for x in legacy['candidates'])
@@ -174,7 +174,7 @@ def check(browser,out,size,scheme):
             # response is withheld; disabled controls normally prevent this,
             # but the client must still discard stale async work.
             for field in ('commute-mode','origin-query','depart-at'):
-                page.locator('#commute-mode').select_option('auto_point_bus')
+                select_journey_type(page,'auto_point_bus')
                 assert not page.locator('#bus-transfer-opt-in').is_checked()
                 select_point(page,'origin','Origin Terminal','public_place')
                 select_point(page,'destination','Destination Terminal','public_place')
@@ -198,7 +198,7 @@ def check(browser,out,size,scheme):
                     assert page.locator('#map').get_attribute('data-live-markers')=='0'
                 finally:page.unroute(pattern,pause)
                 if page.locator('#commute-mode').input_value()=='auto_point_bus':
-                    page.locator('#commute-mode').select_option('bus')
+                    select_journey_type(page,'bus')
             assert calls==list(map_snapshot.SOURCES)
             assert not attempted and not errors and not svc.memory_db.exists(),(attempted,errors)
             for action,payload in reqs:

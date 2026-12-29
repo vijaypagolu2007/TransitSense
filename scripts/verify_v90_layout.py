@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 
 from ui_fixture import fixture_service, server_context
-from verify_browser import start_page, choose_stop, wait_action, map_credit_visible, no_overflow, theme
+from verify_browser import start_page, select_journey_type, choose_stop, wait_action, map_credit_visible, no_overflow, theme
 
 SIZES=((320,568),(375,812),(812,375),(1440,900))
 
@@ -62,6 +62,7 @@ def run(browser,out,size):
             assert c['h']>=44,(tag,c)
             map_credit_visible(page,tag)
             page.screenshot(path=str(out/(tag+'-safe-search.png')))
+            select_journey_type(page,'bus')
             choose_stop(page,'origin','Beta')
             choose_stop(page,'destination','Gamma')
             hit(page,'#check-button',tag+' selected')

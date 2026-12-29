@@ -1,8 +1,8 @@
-# TransitSense Hyderabad · v1.0.0
+# TransitSense Hyderabad · v1.0.1 (local review)
 
 TransitSense compares published bus and metro journeys in Hyderabad with a departure time and an optional arrival deadline. You can check a stop board, inspect a mapped walk between buses, and revisit a saved commute. A local Python service runs the planner and opens its data to a browser on the same computer.
 
-**v1.0.0 source-only release.** The source includes a street map. To run the planner, build a local bus timetable index from separately acquired data. No Gemini key is required. This single-user prototype has no verified real-world arrival accuracy or public hosting assessment.
+**Unpublished working copy based on v1.0.0.** The source includes a street map. To run the planner, build a local bus timetable index from separately acquired data. No Gemini key is required. This single-user prototype has no verified real-world arrival accuracy or public hosting assessment.
 
 ## Start on Windows
 
@@ -15,16 +15,22 @@ Use Python 3.11 or newer with SQLite. Open Command Prompt in the folder containi
 
 Open [http://127.0.0.1:8765/](http://127.0.0.1:8765/) and press **Ctrl+C** in the terminal when finished. A missing bus index stops the launcher. It never downloads schedules for you.
 
-**Map privacy** · A new browser profile prefers online street tiles and may contact OpenFreeMap on first load. To avoid even that initial request, block external network access before opening the page, then clear **Settings → Prefer online street map**. The bundled map works independently of live transit checks.
+**Map privacy** · New profiles start with light, local OpenStreetMap streets even in dark mode. Online tiles require **Settings → Prefer online street map**. A previous explicit choice persists for this browser origin. Reset map fits the route or Hyderabad, not your location.
 
 ## Try a journey
 
-1. In **Explore**, choose **Bus** and **Stops**. Search for both endpoints, select the exact stops, set a departure in India time and choose **Check journey**. Use **Bus stop departures** to inspect a single stop.
-2. With the optional walking graph, compare walking transfers or use **Bus + Walk (auto)** for a temporary place-to-place search. **Bus + Metro** point journeys also need the metro timetable. **Bus-to-metro changes are off by default.** Only an [explicit local configuration](SETUP.md#optional-interchanges) enables them. Direct searches remain available with the appropriate data. A nearby stop or mapped path cannot confirm a usable entrance.
-3. In **Saved**, revisit supported preferences, compare sampled departures or try hypothetical delays. Eligible commute watches run only in the foreground. Remembered checks describe past evidence.
-4. In **Agent**, select a saved automatic bus commute for a read-only overview, change comparison or history. Live evidence and Gemini tool selection have separate controls.
+1. Search **From** and **To** and choose a local place, bus stop or metro station. To use a pin, focus the field, choose **Pick From/To on map**, then tap or pan with the arrows and press Enter. Escape cancels. A place anchor is not a verified entrance.
+2. Set **Leave & arrive by** in IST. Choose **Check journey**. Automatic compares supported schedules by elapsed time, including waiting, walks, changes and station allowances. A late option can be inspected but is not recommended. Use **View details** for timing, evidence and limits.
+3. **Advanced** holds Bus only, Metro only, direct-only, manual coordinates and the separate exact-stop, saveable point and delay-test tools. Automatic is temporary. Without a walking graph, select exact indexed endpoints. Missing schedules disable their mode. A bus–metro change requires [private configuration](SETUP.md#optional-interchanges), a directed mapped path and enough time.
+4. Open **Saved** for stored journeys, explicit checks and foreground watches. **Activity** shows the selected trip, watch status, available past evidence and separate synthetic replay. The bottom-right assistant opens without requesting data. **Load** reads local auto commutes. Gemini is optional; read [what each action shares](SECURITY.md).
 
-An observed bus on a route may belong to a different trip. The planner can report missing evidence, partial searches and expired observations. None of these establishes that service has stopped. Check current operator information before relying on a journey.
+A partial search is not evidence of absent service. Check the date, departure, direction and exact stop. Where supported, try a mapped access suggestion. Its gap to the original landmark is excluded. Observed vehicles do not verify a trip or ETA.
+
+## Synthetic demo (no transit downloads)
+
+Run `python -B scripts/verify_101_browser.py --demo` and open the printed loopback URL in a fresh private window. Select **Indexed bus stop** for both **Beta** and **Gamma**. On 25 December 2026 at 08:00 IST, expect 20 minutes total, arriving at 08:20. Set an 08:15 deadline: no recommendation. Clear the deadline and depart at 08:02: the fixture has no later eligible departure. Press Ctrl+C to stop. The temporary schedules and simulated provider responses are fictional.
+
+To compare walks and a configured interchange, run `python -B scripts/verify_101_browser.py --demo-places` instead. Choose **West Hall → East Court** at the same time. **View details** compares two direct bus rides with mapped walks (27 and 41 minutes total) and one bus–metro change (60 minutes). This uses the fictional example interchange, not private settings. Neither demo requires Playwright.
 
 ## Verify a clean source copy
 
@@ -41,7 +47,7 @@ python -B -m scripts.audit_release
 - [Architecture](ARCHITECTURE.md) explains how the planner, evidence checks and saved history interact.
 - [Data sources](DATA_SOURCES.md) describes coverage, provenance and limits.
 - [Security and privacy](SECURITY.md) covers network requests, stored data and reporting.
-- [Changelog](CHANGELOG.md) summarizes the first source release.
+- [Changelog](CHANGELOG.md) summarizes the changes since the first source release.
 
 ## Development and licence
 

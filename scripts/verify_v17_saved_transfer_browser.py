@@ -2,7 +2,7 @@
 from pathlib import Path
 import argparse
 from ui_fixture import server_context
-from verify_browser import start_page,wait_action,no_overflow,navbar_visible,map_credit_visible,touch_targets
+from verify_browser import select_journey_type, start_page,wait_action,no_overflow,navbar_visible,map_credit_visible,touch_targets
 from test_v17_integration import saved_transfer_fixture
 from test_v16_transfer_qa import verify_journey
 from test_v12_point_qa import AT
@@ -14,7 +14,7 @@ def run(browser,out,size,first=False):
         posted=[]
         page.on('request',lambda r:posted.append((r.url.split('/api/')[-1],r.post_data_json)) if r.method=='POST' and '/api/' in r.url else None)
         try:
-            page.locator('#commute-mode').select_option('multimodal')
+            select_journey_type(page, 'multimodal')
             for side,name in [('origin','Fixture West Hall'),('destination','Fixture East Hall')]:
                 page.locator('#'+side+'-query').fill(name)
                 response=wait_action(page,'#search-'+side,'places')

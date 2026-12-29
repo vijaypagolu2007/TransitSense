@@ -1,4 +1,37 @@
-# TransitSense Hyderabad 1.0.0 source review
+# TransitSense Hyderabad 1.0.1 · local review only
+
+Based on `6ff150f` (v1.0.0). No release, tag change, migration or deployment. The new inventory has **289 files**: the prior 287 plus [the browser matrix and synthetic demos](scripts/verify_101_browser.py) and [routing regressions](tests/test_recommend.py). The MIT licence and eight pinned map/vendor files are unchanged. No private feeds, interchange list, saved journeys or keys are included.
+
+## What changed and why
+
+| Area | v1.0.0 | Local v1.0.1 |
+| --- | --- | --- |
+| Routing | The temporary bus planner could stop at three eligible endpoints. A bounded miss did not establish absent service. | Automatic preserves the mode and exact selected ID, tests more directional access candidates, compares schedule-supported options by latest arrival from the requested start, and never recommends a missed deadline. |
+| Explore | Mode and lookup selectors came before the fields; two pin buttons. | Start with From/To. One picker follows the active endpoint. Advanced holds filters, transfer limits, coordinates and earlier workflows. A collapsible desktop panel (up to 430 px) becomes a bottom sheet on compact screens. |
+| Map | New profiles preferred online tiles; the overview used a fixed camera. | A light local snapshot fills the viewport by default. The map marks its limits, fits the route around overlays and provides a non-GPS reset. Online tiles require an explicit preference. |
+| Journeys and assistant | Agent occupied the third tab. | Activity shows selected saved-trip information, deliberate history reads, foreground watch status and synthetic replay. The assistant drawer needs an explicit Load or check; opening it calls no API. |
+| Privacy and compatibility | Saved profiles and watch history stayed local by default. | Existing storage formats and APIs remain. The new recommendation is read-only and schedule-only. Search drafts remain in session, not a new persistent location history. |
+
+**Reproduction.** In the fourth-stop test, three nearer stops lead elsewhere. The old action reports `partial_no_option` with the access candidate cap; the new action finds the qualifying fourth boarding stop. Tests vary schedule availability, exact identities including co-located platforms, graph access, direction, departure time, deadline, transfer permission, private configuration and work caps separately. This is a synthetic explanation, not a diagnosis of any unnamed real stop pair. See [algorithm and limits](ARCHITECTURE.md) and [both demos](README.md#synthetic-demo-no-transit-downloads).
+
+## Verification on the local branch
+
+- **1,122 unittest cases passed** (178.100 s), including 12 new recommendation regressions. The 22 UI-matched cases also passed after final presentation refinements. Counts overlap.
+- **22 evaluators / 44 runs**, 311 rows per pass, byte-identical paired outputs. **35** Node/loopback integration groups across eight fixture scenarios. Nine local fault cases passed; two simulated model scenarios used seven fixture requests and zero real requests.
+- **24/24** fresh Chrome and Edge cases: six widths (320, 375, 768, 1024, 1440, 1920) × two themes × two browsers. Both browsers also completed a two-place, three-option walking/mixed comparison. The matrix checks the offline map and credit, 200% root text and visual zoom, keyboard pin/cancel/swap, transport-filter draft preservation, hit targets, overflow, sampled contrast, reduced motion, drawer focus and explicit loading, deadlines and a no-route recovery. No external page requests, geolocation attempts, real provider/model calls or automatic memory files were observed.
+- **28 existing rendered checks** (script entry points) passed in installed Chrome after adapting their selectors and fixing enlarged-text/landscape clipping and responsive map projection assumptions. Includes watch expiry, old saved journeys, explicit history, assistant focus, transfer paths, fallback, markers and simulated safe areas.
+- Local fixture observations across the 24 cases: map and state ready in **608 ms median** (409–932); submit to displayed estimate **76.5 ms median** (43–130). Six sampled text pairs per layout: minimum **6.33:1** light and **7.23:1** dark. These are observations on this computer, not performance guarantees or full accessibility certification.
+- **Source audit:** 289 inventoried files, 281 text files screened, 261 Python files compiled, eight pinned assets verified. Ran against a byte copy of the listed working sources, cross-checked against tracked paths plus the two new files. The live directory is not a clean release tree: it retains a pre-existing untracked file and local review output. The strict directory guard was not relaxed. Static screening cannot establish that every possible secret is absent.
+
+Reproduce the core checks below from a clean source copy. For the new matrix use `python -B scripts/verify_101_browser.py` with Playwright and installed Chrome and Edge; screenshots and aggregate measurements go to `.review/browser-qa/`, outside the source inventory.
+
+**Limits.** No authorized real timetable indexes were present inside this checkout. No restricted dataset, provider, real Gemini response or private interchange was used. Search remains bounded; other options may exist. Metro needs its schedule. Mixed changes also require an independently verified local pairing, directed pedestrian proof and buffers. Platform access, gates, walking conditions and actual arrival times are not verified. Installed browsers ran headless with canvas, simulated viewports, text scaling and pinch zoom. No physical-device, screen-reader, hardware WebGL or live tile claim is made.
+
+---
+
+# Historical v1.0.0 source review
+
+The following inventory, version-specific defaults and results describe the earlier release only.
 
 **v1.0.0 source-only release, 28 December 2026.** TransitSense is a local, single-user prototype. This review covers the source folder only. It establishes neither live arrival accuracy nor readiness for public hosting.
 

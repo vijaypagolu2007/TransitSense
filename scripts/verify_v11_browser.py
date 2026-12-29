@@ -7,7 +7,7 @@ from pathlib import Path
 import argparse
 from unittest.mock import patch
 from ui_fixture import server_context
-from verify_browser import start_page, wait_action, toolbar_visible, no_overflow, map_credit_visible
+from verify_browser import select_journey_type, start_page, wait_action, toolbar_visible, no_overflow, map_credit_visible
 from test_v11_walk_multimodal import MixedTemporalQATests,NOW
 from transitsense.console import ConsoleService
 
@@ -36,7 +36,7 @@ def run(browser,out,size):
     with service_fixture() as (svc,origin,dest),server_context(svc) as url:
         ctx,page,traffic,attempted,errors=start_page(browser,url,size)
         try:
-            page.locator('#commute-mode').select_option('multimodal')
+            select_journey_type(page, 'multimodal')
             assert page.locator('#search-kind').input_value()=='places'
             assert page.locator('#search-kind').is_disabled()
             select_coordinate(page,'origin',origin);select_coordinate(page,'destination',dest)

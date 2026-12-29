@@ -150,7 +150,7 @@ const $=id=>{const e=document.getElementById(id);assert.ok(e,'Missing HTML ID #'
 const token=document.querySelector('meta[name="transitsense-token"]').content;
 assert.ok(token.length>24&&token!=='__TRANSITSENSE_TOKEN__');
 let nextConfirm=true, darkSystem=false;
-const storage=new Map([['transitsense-street-online','false']]), longTimers=new Map();
+const storage=new Map(), longTimers=new Map();
 let timerId=10000;
 const mqListeners=[];
 const windowListeners=new Map();
@@ -286,6 +286,7 @@ async function main(){
     console.log(p.mode+': '+groups+' integration groups passed, '+calls.length+' localhost API calls monitored');return;
   }
   if(p.mode==='stress-exact'){
+    change('commute-mode','bus');
     assert.ok($('point-stress-action').hidden);await findStop('origin','Fixture origin');await findStop('destination','Fixture destination');change('depart-at','2026-12-25T14:00');change('arrive-by','18:00');$('walk-transfer-panel').open=true;
     await action('walk-transfer-auto','auto-bus-walk-transfer');assert.ok(!Object.hasOwn(apiCalls('auto-bus-walk-transfer').at(-1).body,'stress'));assert.ok($('walk-transfer-stress-output').hidden);
     await action('walk-transfer-stress','auto-bus-decision');assert.equal(apiCalls('auto-bus-decision').at(-1).body.stress,true);assert.equal(apiCalls('auto-bus-decision').at(-1).body.live,false);
@@ -366,7 +367,11 @@ async function main(){
       assert.ok(!$('replay-output').querySelectorAll('a').some(a=>/^https?:/i.test(a.href)));
     }
     assert.equal(apiCalls('replay').length,6);
-    assert.deepEqual(calls.map(c=>c.path),['/api/state','/api/list-auto-commutes',...Array(6).fill('/api/replay')]);
+    assert.deepEqual(calls.map(c=>c.path),['/api/state',...Array(6).fill('/api/replay')]);
+    click('chat-open');await idle();
+    assert.ok($('chat-dialog').open);
+    assert.equal(counts(),7,'Opening the drawer must not request data');
+    await action('auto-agent-refresh','list-auto-commutes');
     assert.deepEqual(apiCalls('list-auto-commutes')[0].body,{});
     assert.equal(apiCalls('auto-commute-agent').length,0);
     assert.ok($('auto-agent-run').disabled&&!$('auto-agent-live').checked&&!$('auto-agent-model').checked);
@@ -480,12 +485,13 @@ async function main(){
     assert.equal($('map').querySelectorAll('.ts-map-route').length,0,'Failed recheck must not retain old planned route');
     assert.ok(!$('global-error').hidden);assert.ok(!$('check-button').disabled);
     pass('failed plan clears result and releases busy state');
-    click('agent-tab');await idle();
+    click('chat-open');await idle();
     change('agent-commute','morning');set('agent-depart-at','2026-12-25T08:00');
     input('ask-question','Show my selected commute');
     await action('ask-button','ask');
     has('ask-output',/get commute/i);has('ask-output',/plan journey/i);has('ask-output',/finish/i);
     pass('optional explicit bounded scripted model trace');
+    click('chat-close');
     click('saved-tab');await idle();
     change('commute-select',HOSTILE_VALUE());nextConfirm=false;
     const before=counts();click('forget-button');await idle();assert.equal(counts(),before);

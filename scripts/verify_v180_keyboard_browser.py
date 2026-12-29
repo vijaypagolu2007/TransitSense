@@ -7,7 +7,7 @@ import argparse,json
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 from verify_v80_agent_browser import service,open_agent
-from verify_browser import start_page,wait_action,choose_stop,no_overflow
+from verify_browser import start_page,select_journey_type,wait_action,choose_stop,no_overflow
 from ui_fixture import server_context
 
 
@@ -44,6 +44,7 @@ def gate(browser,out,size,scheme):
             assert page.locator('.map-actions').is_visible() is (not phone)
             page.locator('#saved-tab').click();assert active(page)=='saved-title';assert page.locator('#skip-main').inner_text()=='Skip to saved trips';skip(page,'saved-title')
             page.locator('#live-tab').click();assert active(page)=='search-title';skip(page,'search-title')
+            select_journey_type(page, 'bus')
             # Keyboard search focuses the first result, then exact selection.
             page.locator('#origin-query').fill('Fixture origin');page.locator('#origin-query').focus()
             with page.expect_response(lambda r:r.url.endswith('/api/search')):page.keyboard.press('Enter')
@@ -59,7 +60,9 @@ def gate(browser,out,size,scheme):
             assert page.get_by_role('dialog',name='Settings').count()==1
             page.keyboard.press('Escape');assert active(page)=='settings-live'
             page.screenshot(path=str(out/(stem+'-journey.png')),animations='disabled')
-            open_agent(page);assert page.locator('#skip-main').inner_text()=='Skip to commute assistant';skip(page,'agent-title')
+            page.locator('#agent-tab').click()
+            assert page.locator('#skip-main').inner_text()=='Skip to journey updates';skip(page,'agent-title')
+            open_agent(page)
             page.locator('#auto-agent-run').focus()
             with page.expect_response(lambda r:r.url.endswith('/api/auto-commute-agent')):page.keyboard.press('Enter')
             page.wait_for_function("()=>document.querySelector('#auto-agent-output').getAttribute('aria-busy')==='false'")
@@ -79,7 +82,9 @@ def gate(browser,out,size,scheme):
                         page.wait_for_timeout(50)
                     assert len(held)==1
                     if redirect=='focus':page.locator('#auto-agent-focus').focus();expected='auto-agent-focus'
-                    else:page.locator('#saved-tab').click();expected='saved-title'
+                    else:
+                        page.keyboard.press('Escape')
+                        page.locator('#saved-tab').click();expected='saved-title'
                     with page.expect_response(lambda r:r.url.endswith('/api/auto-commute-agent')):held[0].continue_()
                     page.wait_for_function("()=>document.querySelector('#auto-agent-output').getAttribute('aria-busy')==='false'")
                     assert active(page)==expected,(redirect,active(page),expected)

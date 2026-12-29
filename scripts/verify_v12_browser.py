@@ -4,7 +4,7 @@ Uses local fictional schedules, graph and feed. No real GPS or external calls.
 from pathlib import Path
 import argparse
 from ui_fixture import server_context
-from verify_browser import start_page,wait_action,no_overflow,navbar_visible,toolbar_visible,map_credit_visible
+from verify_browser import select_journey_type, start_page,wait_action,no_overflow,navbar_visible,toolbar_visible,map_credit_visible
 from verify_v11_browser import select_coordinate
 from test_v12_point_qa import service_fixture
 from transitsense import evidence
@@ -14,7 +14,7 @@ def run(browser,out,size):
     with service_fixture() as (svc,f,calls,upstream),server_context(svc) as url:
         ctx,page,traffic,attempted,errors=start_page(browser,url,size)
         try:
-            page.locator('#commute-mode').select_option('multimodal')
+            select_journey_type(page, 'multimodal')
             select_coordinate(page,'origin',f.origin);select_coordinate(page,'destination',f.destination)
             if page.locator('.location-options:not(#stop-board-panel)').get_attribute('open') is not None:
                 page.locator('.location-options:not(#stop-board-panel) summary').click()
@@ -34,8 +34,9 @@ def run(browser,out,size):
             page.screenshot(path=str(out/(stem+'-saved-profile.png')))
             assert len(svc.state()['point_commutes'])==1
             assert svc.dispatch('point-history',{'name':'Fixture Campus'})['history']==[]
-            page.locator('#agent-tab').click()
+            page.locator('#chat-open').click()
             assert 'Fixture Campus' not in page.locator('#agent-commute').inner_text()
+            page.locator('#chat-close').click()
             page.locator('#saved-tab').click()
             prev=traffic.count(('POST','/api/check-point-commute'))
             page.locator('#open-commute').click()
@@ -52,6 +53,8 @@ def run(browser,out,size):
             snapshot=wait_action(page,'#live-opt-in','map-snapshot')
             assert snapshot['status']=='fresh_observations',snapshot
             page.wait_for_function("()=>document.querySelector('#live-state').textContent==='On'")
+            if page.locator('#search-body').is_hidden():
+                page.locator('#toggle-search').click()
             result=wait_action(page,'#check-button','check-point-commute')
             assert result['saved_profile'] and result['decision']['schedule_best_index']==0,result
             assert result['decision']['recommended_index']==1,result['decision']

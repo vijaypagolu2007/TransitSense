@@ -123,10 +123,13 @@ def fixture_service(mode="indexed", *, shape=False, extra_marker=False):
             raise AssertionError("Unexpected external source request")
 
         service = ConsoleService(index, memory, clock=lambda: NOW,
-                                 live_factory=live_factory, model_factory=model_factory, shape_dir=shape_dir)
+                                 live_factory=live_factory, model_factory=model_factory,
+                                 shape_dir=shape_dir, walk_dir=temp / "walk")
         env = {"GEMINI_API_KEY": "NOT_A_REAL_KEY_UI_QA" if mode == "indexed" else "",
                "GEMINI_MODEL": "local_qa_scripted_model" if mode == "indexed" else ""}
-        with patch.dict(os.environ, env), patch("transitsense.console.get_json", side_effect=fetch):
+        with (patch.dict(os.environ, env),
+              patch("transitsense.console.get_json", side_effect=fetch),
+              patch("transitsense.multimodal.INTERCHANGE_FILE", temp / "interchanges.json")):
             yield service, {"live_calls": live_calls, "model_calls": model_calls,
                             "source_calls": source_calls, "control": control, "temp": temp}
 

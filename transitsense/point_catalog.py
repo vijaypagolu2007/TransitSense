@@ -1,6 +1,6 @@
-"""Read-only, bounded local point search with distinct place and bus-stop entries.
+"""Read-only, bounded local point search with distinct place and transit-stop entries.
 
-Landmarks retain the bundled OSM feature coordinates; indexed public bus stops
+Landmarks retain the bundled OSM feature coordinates; indexed public transit stops
 use the exact static GTFS stop ID and coordinate. Neither is street-address
 geocoding, a verified building entrance, a walking path, or a live service claim.
 No network requests, private data, query storage, or raw archive export.
@@ -35,14 +35,18 @@ def _safe_id(value):
     return value
 
 
-def _bus_version(conn):
+def _stop_version(conn, mode):
     meta = dict(conn.execute(
         "SELECT key,value FROM metadata WHERE key IN ('mode','feed_version')"))
     version = meta.get("feed_version")
-    if (meta.get("mode") != "bus" or not isinstance(version, str)
+    if (meta.get("mode") != mode or not isinstance(version, str)
             or not VERSION.fullmatch(version)):
         return None
     return version
+
+
+def _bus_version(conn):
+    return _stop_version(conn, "bus")
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,12 +81,12 @@ def _required_columns(conn):
                  "JOIN routes r ON r.route_id=t.route_id LIMIT 0")
 
 
-def _prepare_stops(conn):
+def _prepare_stops(conn, *, mode="bus"):
     """Immutable public static rows only; no query, result or private location."""
     if conn is None:
         return None
     try:
-        version = _bus_version(conn)
+        version = _stop_version(conn, mode)
         if version is None:
             return None
         _required_columns(conn)
@@ -130,8 +134,11 @@ def _prepared_for(conn, supplied=None):
 
 
 def _indexed_bus_matches(conn, query, normalized, limit, *, prepared=None):
+    return _indexed_matches(conn, query, normalized, limit, "bus", _prepared_for(conn, prepared))
+
+
+def _indexed_matches(conn, query, normalized, limit, mode, snapshot):
     """Return (availability, ranked matches); no query text enters SQL."""
-    snapshot = _prepared_for(conn, prepared)
     if snapshot is None:
         return False, []
     try:
@@ -157,10 +164,11 @@ def _indexed_bus_matches(conn, query, normalized, limit, *, prepared=None):
                 "AND (a.drop_off_type IS NULL OR a.drop_off_type=0))) LIMIT 1", (sid,)).fetchone():
                 continue
             matches.append((rank, {
-                "entry_type": "indexed_bus_stop", "kind": "bus_stop",
+                "entry_type": f"indexed_{mode}_stop", "kind": f"{mode}_stop",
                 "name": row.name, "lat": row.lat, "lon": row.lon,
                 "stop_id": sid, "coordinate_basis": "indexed_stop_coordinate",
-                "source": BUS_SOURCE, "feed_version": snapshot.version,
+                "source": BUS_SOURCE if mode == "bus" else "Local metro static GTFS",
+                "feed_version": snapshot.version,
             }))
             if len(matches) >= limit:
                 break
@@ -169,8 +177,8 @@ def _indexed_bus_matches(conn, query, normalized, limit, *, prepared=None):
         return False, []
 
 
-def search(query: str, limit: int = 10, *, bus_conn=None, prepared=None) -> dict:
-    """Search two optional local public sources without mutating either index.
+def search(query: str, limit: int = 10, *, bus_conn=None, prepared=None, include_metro=False, metro_conn=None) -> dict:
+    """Search optional local public sources without mutating either index.
 
     Both sources retain geographically distinct results; same-name bus stops are
     not merged into landmarks or into one another. Shared matching rank selects
@@ -178,10 +186,14 @@ def search(query: str, limit: int = 10, *, bus_conn=None, prepared=None) -> dict
     bus stops. A typed exact stop ID matches only that exact public identifier.
     """
     normalized = places._validated_query(query, limit)
+    note = POINT_CATALOG_NOTE
+    if include_metro:
+        note += " Metro coordinates can represent platforms or tracks, not verified entrances."
     if len(normalized) < 2:
         return {"status": "ok", "candidates": [],
-                "availability": {"gazetteer": None, "bus_stops": None},
-                "note": POINT_CATALOG_NOTE}
+                "availability": {"gazetteer": None, "bus_stops": None,
+                                 **({"metro_stops": None} if include_metro else {})},
+                "note": note}
     candidates = []
     try:
         # search_places already sorts by rank and stable public-place priority.
@@ -194,10 +206,17 @@ def search(query: str, limit: int = 10, *, bus_conn=None, prepared=None) -> dict
     bus_available, stops = _indexed_bus_matches(bus_conn, query, normalized, limit, prepared=prepared)
     for index, (rank, row) in enumerate(stops):
         candidates.append((rank, 1, index, row))
+    availability = {"gazetteer": gazetteer_available, "bus_stops": bus_available}
+    if include_metro:
+        snapshot = _prepare_stops(metro_conn, mode="metro")
+        available, stations = _indexed_matches(metro_conn, query, normalized, limit, "metro", snapshot)
+        availability["metro_stops"] = available
+        for index, (rank, row) in enumerate(stations):
+            candidates.append((rank, 2, index, row))
     candidates.sort(key=lambda item: item[:3])
     return {
-        "status": "ok" if gazetteer_available or bus_available else "unavailable",
+        "status": "ok" if any(availability.values()) else "unavailable",
         "candidates": [row for _, _, _, row in candidates[:limit]],
-        "availability": {"gazetteer": gazetteer_available, "bus_stops": bus_available},
-        "note": POINT_CATALOG_NOTE,
+        "availability": availability,
+        "note": note,
     }

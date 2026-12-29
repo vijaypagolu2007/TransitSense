@@ -1,4 +1,4 @@
-# Windows setup for TransitSense Hyderabad v1.0.0
+# Windows setup for TransitSense Hyderabad v1.0.1 (local review)
 
 Use **Command Prompt** in the project root, where `START.cmd`, `scripts` and `transitsense` sit together. Keep the working copy in a private folder that you can write to. Run [source checks](README.md#verify-a-clean-source-copy) on the clean copy before creating indexes, environments or memory.
 
@@ -106,7 +106,7 @@ Each new mixed search rereads the file. A missing or unreadable file, invalid ro
 
 Open [http://127.0.0.1:8765/](http://127.0.0.1:8765/) after the server starts. Use the exact loopback address shown. If the port is busy, try `.\START.cmd --port 8766` and use the new port. Press **Ctrl+C** to stop.
 
-The browser prefers online maps by default. For local streets only, block external access before first load and uncheck **Settings → Prefer online street map**. Keep live controls, watch and external model calls off for offline use. See [privacy details](SECURITY.md).
+New profiles use bundled local streets. Enable online tiles only via **Settings → Prefer online street map**. A previous explicit choice persists per origin. Keep live controls, watch and external model calls off for offline use. See [privacy details](SECURITY.md).
 
 ## 6. Optional Gemini
 

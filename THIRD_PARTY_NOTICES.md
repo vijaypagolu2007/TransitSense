@@ -113,7 +113,7 @@ reviewing provider and operator permissions first.
 
 ### OpenFreeMap online street context
 
-The optional online map obtains street tiles solely from the
+New profiles use the light bundled OSM snapshot. Only after an explicit Settings opt-in does the online map request tiles from the
 [OpenFreeMap service](https://openfreemap.org/). Attribution on the map
 follows its [quick start](https://openfreemap.org/quick_start/) credits for
 OpenFreeMap, OpenMapTiles and OpenStreetMap. See the
@@ -121,7 +121,7 @@ OpenFreeMap, OpenMapTiles and OpenStreetMap. See the
 [privacy policy](https://openfreemap.org/privacy/). An integrator must meet
 the service's age/authority requirements. Automated collection is prohibited
 outside its stated offline-download terms; this app does not scrape or
-bundle the provider's tiles. The bundled fallback is the separate ODbL
+bundle the provider's tiles. The bundled default and fallback is the separate ODbL
 database above. Standard tile requests may reveal the displayed map extent
 and normal network metadata to that provider; choose the local-only map
 option to avoid those requests. The online service may be changed or

@@ -6,13 +6,13 @@ Run this single-user prototype on a trusted computer. Keep the server on **127.0
 
 | Action | Recipient and disclosure |
 | --- | --- |
-| Open the browser console | Online street tiles are preferred by default. OpenFreeMap can receive the displayed area and normal connection metadata on first load. |
+| Open the browser console | A fresh profile loads only local assets and state. Opening the assistant issues no request. If **Prefer online street map** was explicitly enabled, OpenFreeMap can receive the displayed area and normal connection metadata on subsequent loads. |
 | Download schedules or rebuild the graph online | The community archive host or OSM extract host receives the request. Supplying both matching ZIPs and the exact local PBF avoids these downloads. |
 | Request live evidence or start a watch | The Python service requests community transit feeds from reclaim.city. Watches can repeat requests while active. Current coordinates can appear in the local browser. |
 | Enable Gemini on a saved automatic commute | Google receives model requests with constrained tool choices and compact derived states, counts and flags. The controller excludes saved names, coordinates, stop and trip identities, exact departure times and raw records from these facts. |
 | Use **Exact-stop Gemini tools** or command-line `ask` | Free text and tool context can reach Google. The browser's exact-stop workflow can include the saved name, endpoint IDs, mode and departure even if the extra question is blank. |
 
-For a local-only session, block external access **before** opening the browser, clear **Settings → Prefer online street map**, and leave live, watch and model actions off. The preference is stored per browser origin and may reset after clearing site data or changing port. CLI commands such as `feed`, `routes`, `metro`, `metro-catalog` and legacy `check` use the network. Use `check-commute --no-live` for a schedule-only saved commute check.
+For a local-only session use a fresh profile or one with **Settings → Prefer online street map** off. Leave live, watch and model actions off. The automatic recommendation action accepts none of those requests and never saves a trip. The preference is stored per browser origin and may reset after clearing site data or changing port. CLI commands such as `feed`, `routes`, `metro`, `metro-catalog` and legacy `check` use the network. Use `check-commute --no-live` for a schedule-only saved commute check.
 
 Keep optional Gemini credentials in a private process environment. Never put a key in source, screenshots, logs, reports or model questions. Do not share a terminal while entering it. Revoke exposed credentials with the provider.
 

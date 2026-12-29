@@ -7,13 +7,14 @@ from test_v22_integration import board_walk_fixture,ORIGIN,NO_PATH
 
 def click_pin(page,p):
     """Simulate pointer using the actual initial SVG projection (not an API shim)."""
-    center={'lat':17.42,'lon':78.49};z=11.2;scale=512*2**z
-    def project(v):
-        lat=math.radians(v['lat'])
-        return ((v['lon']+180)/360*scale,(.5-math.log(math.tan(math.pi/4+lat/2))/(2*math.pi))*scale)
-    x,y=project(p);cx,cy=project(center)
-    r=page.locator('#map').bounding_box()
-    target=(r['x']+r['width']/2+x-cx,r['y']+r['height']/2+y-cy)
+    # The overview camera fits the available viewport. Interpolate within
+    # the projected snapshot bounds instead of assuming a fixed zoom.
+    def northing(lat):
+        return math.asinh(math.tan(math.radians(lat)))
+    bounds = page.locator(".ts-map-coverage").bounding_box()
+    x = (p["lon"] - 78.2) / (78.7 - 78.2)
+    y = (northing(17.7) - northing(p["lat"])) / (northing(17.7) - northing(17.2))
+    target = (bounds["x"] + x * bounds["width"], bounds["y"] + y * bounds["height"])
     assert page.evaluate("(p)=>!!document.elementFromPoint(p[0],p[1])?.closest('#map')",target),target
     page.mouse.click(*target)
 

@@ -4,7 +4,7 @@ The live-info list is not used for selecting markers. No real provider calls.
 import argparse
 from pathlib import Path
 from ui_fixture import fixture_service,server_context
-from verify_browser import start_page,choose_stop,wait_action,route_visible,toolbar_visible
+from verify_browser import start_page,select_journey_type,choose_stop,wait_action,route_visible,toolbar_visible
 
 def visible_marker_target(page):
     # A rendered marker is not enough: choose a genuinely hit-testable
@@ -53,6 +53,7 @@ def run(browser,output,size,with_route):
         ctx,page,traffic,attempted,errors=start_page(browser,url,size)
         try:
             if with_route:
+                select_journey_type(page, "bus")
                 choose_stop(page,'origin','Beta');choose_stop(page,'destination','Gamma')
                 page.locator('#trip-options summary').click()
                 page.locator('#depart-at').fill('2026-12-25T08:00')
@@ -89,7 +90,8 @@ def run(browser,output,size,with_route):
                 page.locator('#live-info-toggle').click()
             if page.locator('#search-panel').get_attribute('data-collapsed')=='true':
                 page.locator('#toggle-search').click()
-            page.locator('#pick-origin').click()
+            page.locator('#origin-query').focus()
+            page.locator('#pick-point').click()
             assert page.locator('#journey-sheet').is_hidden()
             assert page.locator('#pick-banner').is_visible()
             before=len([x for x in traffic if x[1]=='/api/nearby'])

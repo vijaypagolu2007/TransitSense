@@ -90,8 +90,21 @@ def answer(page):
 
 def evidence_ids(r):return {v['id'] for v in r['evidence']}
 
+def check_drawer(page,stem):
+    no_overflow(page,stem)
+    dialog=page.locator('#chat-dialog')
+    assert dialog.is_visible() and dialog.evaluate("e=>e.scrollWidth<=e.clientWidth+2"),stem
+    assert page.locator('#chat-close').evaluate("""e=>{
+        const r=e.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+        return r.width>=44&&r.height>=44&&(e===hit||e.contains(hit))
+    }"""),(stem,"assistant close control obscured")
+
 def open_agent(page):
-    page.locator('#agent-tab').click()
+    navbar_visible(page,'before opening assistant')
+    page.locator('#chat-open').click()
+    assert page.locator('#chat-dialog').is_visible()
+    assert page.locator('#auto-agent-run').is_disabled()
+    page.locator('#auto-agent-refresh').click()
     page.wait_for_function("()=>!document.querySelector('#auto-agent-profile').disabled")
     assert page.locator('#auto-agent-run').is_disabled()
     assert_off(page)
@@ -115,13 +128,13 @@ def check(browser,out,size,scheme,configured=True):
             assert 'no names, IDs, dates, places or exact times' in page.locator('#auto-agent-privacy').inner_text()
             assert page.locator('#auto-agent-model').is_disabled() is (not configured)
             if not configured:assert 'Local answer works' in page.locator('#auto-agent-model-indicator').inner_text()
-            no_overflow(page,stem);navbar_visible(page,stem)
+            check_drawer(page,stem)
             button=page.locator('#auto-agent-run')
-            if size[0]>=375:
-                b,n=button.bounding_box(),page.locator('.bottom-nav').bounding_box()
-                assert b and n and b['y']+b['height']<=n['y']+1,(stem,'primary check button clipped',b,n)
-            page.screenshot(path=str(out/(stem+'-profile.png')),animations='disabled')
             button.scroll_into_view_if_needed()
+            if size[0]>=375:
+                b,n=button.bounding_box(),page.locator('#chat-dialog').bounding_box()
+                assert b and n and b['y']+b['height']<=n['y']+n['height']+1,(stem,'primary check button clipped',b,n)
+            page.screenshot(path=str(out/(stem+'-profile.png')),animations='disabled')
             assert button.evaluate("e=>{const r=e.getBoundingClientRect(),h=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return h===e||e.contains(h)}"),stem
             result=answer(page)
             assert result['model_status']=='not_requested'
@@ -130,7 +143,7 @@ def check(browser,out,size,scheme,configured=True):
             assert 'Local answer' in output.inner_text() and 'Schedule only' in output.inner_text()
             assert not calls and not models
             assert 'Estimated final arrival' in output.inner_text()
-            no_overflow(page,stem);navbar_visible(page,stem)
+            check_drawer(page,stem)
             page.screenshot(path=str(out/(stem+'-schedule.png')),animations='disabled')
             output.locator('summary').click()
             assert '[D1]' in output.inner_text() and 'Check current options' in output.inner_text()
@@ -144,7 +157,7 @@ def check(browser,out,size,scheme,configured=True):
                 assert len(calls)==2 and set(calls)=={evidence.POSITIONS,evidence.UPDATES}
                 assert not models
                 assert 'Consider an alternative' in output.inner_text() and 'Alternative service is unverified' in output.inner_text()
-                no_overflow(page,stem);navbar_visible(page,stem)
+                check_drawer(page,stem)
                 page.screenshot(path=str(out/(stem+'-controlled-disruption.png')),animations='disabled')
 
                 page.locator('#auto-agent-focus').select_option('changes')
@@ -200,7 +213,9 @@ def check(browser,out,size,scheme,configured=True):
                         if kind=='profile':page.locator('#auto-agent-profile').select_option(SECOND)
                         elif kind=='focus':page.locator('#auto-agent-focus').select_option('history')
                         elif kind=='departure':page.locator('#auto-agent-depart').fill('2026-12-25T14:01')
-                        else:page.locator('#live-tab').click()
+                        else:
+                            page.locator('#chat-close').click()
+                            page.locator('#agent-tab').click()
                         with page.expect_response(lambda r:r.url.endswith('/api/auto-commute-agent'),timeout=15000):
                             held[0].continue_()
                         page.wait_for_function("()=>document.querySelector('#auto-agent-output').getAttribute('aria-busy')==='false'")
@@ -209,7 +224,7 @@ def check(browser,out,size,scheme,configured=True):
                     if kind=='page':open_agent(page)
                     assert len(calls)==2 and len(models)==2
             # Legacy exact-stop tool remains a separate explicit disclosure.
-            page.locator('.assistant-legacy summary').click()
+            page.locator('.assistant-legacy > summary').click()
             assert page.locator('#agent-commute').is_visible()
             page.locator('#agent-commute').select_option(LEGACY)
             page.locator('#agent-depart-at').fill('2026-12-25T14:00')
@@ -221,7 +236,9 @@ def check(browser,out,size,scheme,configured=True):
                 assert legacy['status'] in ('ok','partial'),legacy
                 assert 'get commute' in page.locator('#ask-output').inner_text().lower()
                 assert len(models)==3 and len(calls)==2
-            page.locator('.assistant-legacy summary').click()
+            page.locator('.assistant-legacy > summary').click()
+            page.locator('#chat-close').click()
+            page.locator('#agent-tab').click()
             page.locator('#scenario').select_option('cancellation')
             replay=wait_action(page,'#replay-button','replay')
             assert replay['status']=='ok' and 'simulat' in page.locator('#replay-output').inner_text().lower()

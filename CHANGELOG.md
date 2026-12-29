@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.1 · Unreleased, local review
+
+- Automatic schedule comparison preserves bus and metro stop identity, checks additional directed walking candidates and ranks by total time. Missing access, missing indexes, incomplete searches and missed deadlines have distinct explanations.
+- From/To search, one keyboard-accessible map picker, optional filters under Advanced, a wider collapsible desktop planner and a mobile bottom sheet.
+- Light local streets by default, off-coverage indication, viewport-aware reset and route focus. Online tiles are opt-in. No GPS request.
+- Activity replaces Agent navigation. Existing assistant actions are in a modal drawer with explicit profile loading and optional Gemini. Existing saved data formats are unchanged.
+- Added a synthetic demo, routing regressions and a Chrome/Edge matrix. No timetable, private interchange, credential, font or new third-party bundle is included.
+
 ## 1.0.0 · First source release candidate
 
 This candidate establishes the public version number for the existing Hyderabad application. Vijay Pagolu’s original application code is available under the [MIT licence](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for separate terms.

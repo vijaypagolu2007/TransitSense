@@ -2,12 +2,12 @@
 from pathlib import Path
 import argparse
 from ui_fixture import server_context
-from verify_browser import start_page,wait_action,no_overflow,navbar_visible,map_credit_visible,touch_targets,choose_stop
+from verify_browser import start_page,select_journey_type,wait_action,no_overflow,navbar_visible,map_credit_visible,touch_targets,choose_stop
 from test_v23_integration import change_fixture
 from test_v12_point_qa import AT
 
 def select_main(page):
-    page.locator('#commute-mode').select_option('bus')
+    select_journey_type(page, 'bus')
     if page.locator('#search-kind').input_value()!='stops':page.locator('#search-kind').select_option('stops')
     choose_stop(page,'origin','Origin Terminal')
     choose_stop(page,'destination','Destination Terminal')

@@ -25,6 +25,8 @@ MAX_CONFIG_BYTES = 16 * 1024
 # search uses exact indexed boarding points, not arbitrary route names.
 MAX_NEARBY = 6
 MAX_CANDIDATES = 3
+MAX_AUTOMATIC_CANDIDATES = 5
+MAX_AUTOMATIC_WALKS_PER_SIDE = 8
 MAX_ACCESS_M = 1800
 MAX_TRANSFER_M = 600
 MAX_ACCESS_SNAP_M = 30
@@ -64,9 +66,9 @@ def _point(value):
     if not map_geometry.inside_bbox(lat, lon):
         return None
     result = {"lat": float(lat), "lon": float(lon)}
-    for key in ("name", "stop_id"):
+    for key in ("name", "stop_id", "metro_stop_id"):
         if isinstance(value.get(key), str):
-            result[key] = value[key][:160]
+            result[key] = value[key][:160] if key == "name" else value[key]
     return result
 
 
@@ -203,6 +205,55 @@ def _walk(graph, start, end, maximum, max_snap_m):
             "from": start, "to": end}
 
 
+def _automatic_nearby(conn, graph, place, direction, budget, mode):
+    """Direction first, then path proof; never silently exchange co-located IDs."""
+    from .point_bus_auto import _shortlist
+    from .walk_to_stops import verify_directed_path
+    ids = _shortlist(conn, place, direction, budget, True, include_headways=True)
+    chosen_mode = "metro" if "metro_stop_id" in place else "bus"
+    chosen = place.get("metro_stop_id", place.get("stop_id"))
+    if chosen and mode == chosen_mode and chosen in ids:
+        ids.remove(chosen)
+        ids.insert(0, chosen)
+    budget.shortlists[direction][mode] = len(ids)
+    candidates = []
+    initial_walks = budget.walk_calls
+    for sid in ids:
+        if not budget.allow():
+            break
+        if len(candidates) >= MAX_AUTOMATIC_CANDIDATES:
+            budget._stop(direction + "_candidate_cap")
+            break
+        stop = _stop(conn, sid)
+        if not stop:
+            continue
+        a, b = (place, stop) if direction == "access" else (stop, place)
+        if (a["lat"], a["lon"]) == (b["lat"], b["lon"]):
+            if chosen and (mode != chosen_mode or chosen != sid):
+                continue
+            walk = {"type": "exact_indexed_stop", "path": [], "from": a, "to": b,
+                    "distance_m": 0, "estimated_seconds": 0, "origin_snap_m": 0,
+                    "destination_snap_m": 0, "evidence": {"stop_id": sid},
+                    "note": "Exact indexed coordinate, not a verified entrance or boarding."}
+        else:
+            if graph is None:
+                continue
+            # Reserve graph calls for the other endpoint, mode and interchange.
+            if budget.walk_calls - initial_walks >= MAX_AUTOMATIC_WALKS_PER_SIDE:
+                budget._stop(direction + "_walk_cap")
+                break
+            if not budget.walk():
+                break
+            walk = _walk(graph, a, b, MAX_ACCESS_M, MAX_ACCESS_SNAP_M)
+            if not walk or len(walk["path"]) < 2:
+                continue
+            if verify_directed_path(graph, walk, a, b, graph.source_digest()) is not True:
+                budget._stop("path_proof_incomplete")
+                continue
+        candidates.append((stop, walk))
+    return candidates
+
+
 def _nearby(conn, graph, place, direction, budget):
     if not budget.allow():
         return []
@@ -235,6 +286,7 @@ class _WorkBudget:
         self.started = time.monotonic()
         self.direct_calls = 0
         self.walk_calls = 0
+        self.shortlists = {"access": {}, "egress": {}}
         self.truncated = False
         self.reason = None
 
@@ -243,6 +295,9 @@ class _WorkBudget:
         if self.reason is None:
             self.reason = reason
         return False
+
+    def truncate(self, reason):
+        self._stop(reason)
 
     def allow(self):
         if time.monotonic() - self.started >= SEARCH_BUDGET_SECONDS:
@@ -318,7 +373,7 @@ def _signature(j):
 
 
 def plan_multimodal(bus_conn, metro_conn, walk_graph, origin, destination,
-                    depart, arrive_by=None, limit=3, transfers=None, *, bus_only=False, bus_transfers=0):
+                    depart, arrive_by=None, limit=3, transfers=None, *, bus_only=False, bus_transfers=0, automatic=False):
     """Compare bounded direct and one-interchange options using actual graph paths.
 
     Returns exact transit legs separately from access/transfer/egress walking
@@ -329,13 +384,20 @@ def plan_multimodal(bus_conn, metro_conn, walk_graph, origin, destination,
     active_modes = ("bus",) if bus_only is True else MODES
     notes = ([("Pilot only: direct bus or one exact same-indexed-stop bus change with mapped access/egress; no metro or guessed transfer path. Minimum wait is five minutes or a stricter explicit GTFS rule." if bus_transfers == 1 else "Pilot only: direct bus with mapped access and egress walks; metro and interchanges are not searched."), NOTES[1], NOTES[4]]
              if bus_only is True else list(NOTES))
+    if automatic:
+        active_modes = tuple(mode for mode, conn in (("bus", bus_conn), ("metro", metro_conn)) if conn is not None)
+        notes = [NOTES[4]]
+        if walk_graph is not None:
+            notes.append(NOTES[1])
+        if metro_conn is not None:
+            notes.append(NOTES[2])
     base = {"status": "unsupported", "journeys": [], "notes": notes,
             "timing_scope": "static_schedule_headway_and_mapped_walk_estimates",
             "live_status": "not_evaluated", "evidence": {},
             "coverage": {"network_scope": "bus_only"} if bus_only is True else {}}
     origin, destination, depart = _point(origin), _point(destination), _instant(depart)
     deadline = _instant(arrive_by) if arrive_by is not None else None
-    if (type(bus_transfers) is not int or bus_transfers not in (0, 1) or (bus_transfers and bus_only is not True)):
+    if (type(bus_transfers) is not int or bus_transfers not in (0, 1) or (bus_transfers and bus_only is not True and not automatic)):
         return {**base, "status": "invalid_request", "error": "bus_transfers must be 0 or 1, and one transfer is only supported for the explicit bus-only scope."}
     if (type(bus_only) is not bool or origin is None or destination is None or depart is None
             or (arrive_by is not None and deadline is None)
@@ -345,17 +407,23 @@ def plan_multimodal(bus_conn, metro_conn, walk_graph, origin, destination,
                 "error": "Choose two distinct Hyderabad locations, timezone-aware departure/deadline, and 1–6 options." if type(bus_only) is bool else "bus_only must be true or false."}
     base.update(origin=origin, destination=destination, depart_at=depart.isoformat(),
                 arrive_by=deadline.isoformat() if deadline else None)
-    if walk_graph is None or not getattr(walk_graph, "available", False):
+    if not automatic and (walk_graph is None or not getattr(walk_graph, "available", False)):
         return {**base, "reason": ("Mapped walking graph unavailable; no bus+walk route is claimed." if bus_only else "Mapped walking graph unavailable; no walking or mixed-mode route is claimed.")}
     connections = {"bus": bus_conn} if bus_only else {"bus": bus_conn, "metro": metro_conn}
+    if automatic:
+        connections = {m: connections[m] for m in active_modes}
     budget = _WorkBudget()
     try:
         if any(conn is None for conn in connections.values()):
             return {**base, "reason": ("The indexed bus schedule is required for the direct bus+walk pilot." if bus_only else "Both indexed bus and metro schedules are required for pilot comparison.")}
         evidence = {mode: _feed_metadata(conn) for mode, conn in connections.items()}
         base["evidence"] = evidence
-        access = {mode: _nearby(conn, walk_graph, origin, "access", budget) for mode, conn in connections.items()}
-        egress = {mode: _nearby(conn, walk_graph, destination, "egress", budget) for mode, conn in connections.items()}
+        def endpoints(place, direction):
+            return {mode: (_automatic_nearby(conn, walk_graph, place, direction, budget, mode)
+                           if automatic else _nearby(conn, walk_graph, place, direction, budget))
+                    for mode, conn in connections.items()}
+        access = endpoints(origin, "access")
+        egress = endpoints(destination, "egress")
     except (OSError, sqlite3.Error, ValueError, TypeError, KeyError):
         return {**base, "reason": ("Indexed bus schedule or mapped walking data unavailable; no bus+walk route is claimed." if bus_only else "Indexed schedule or walking data unavailable; no mixed-mode route is claimed.")}
     base["coverage"] = {"max_access_egress_m": MAX_ACCESS_M, "max_transfer_m": MAX_TRANSFER_M,
@@ -372,6 +440,9 @@ def plan_multimodal(bus_conn, metro_conn, walk_graph, origin, destination,
             base["bus_transfers"] = bus_transfers
             base["coverage"]["same_stop_transfer_searches"] = 0
             base["coverage"]["same_stop_transfer_checks"] = 0
+    if automatic:
+        base["coverage"].update(max_candidates_per_mode=MAX_AUTOMATIC_CANDIDATES, directional_shortlists=budget.shortlists,
+                                same_stop_transfer_searches=0, same_stop_transfer_checks=0)
     horizon = depart + timedelta(seconds=routing.SEARCH_SECONDS)
     candidates = []
     direct_cache = {}
@@ -394,6 +465,7 @@ def plan_multimodal(bus_conn, metro_conn, walk_graph, origin, destination,
                     (sid, tid)).fetchone()
                 pair_cache[pair] = exists is not None
             except sqlite3.Error:
+                budget._stop("stop_pair_lookup_unavailable")
                 return None
         if not pair_cache[pair]:
             return None
@@ -403,6 +475,8 @@ def plan_multimodal(bus_conn, metro_conn, walk_graph, origin, destination,
                 return None
             try:
                 result = routing.plan_journeys(conn, sid, tid, ready, max_transfers=0, limit=1)
+                if result.get("status") not in ("ok", "no_route") or result.get("coverage", {}).get("search_truncated"):
+                    budget._stop("direct_schedule_incomplete")
                 journeys = result.get("journeys", [])
                 raw = journeys[0]["legs"][0] if result.get("status") == "ok" and journeys else None
                 leg = {**raw, "mode": mode} if isinstance(raw, dict) else None
@@ -412,6 +486,7 @@ def plan_multimodal(bus_conn, metro_conn, walk_graph, origin, destination,
                         or arr[0] < dep[0] or arr[1] < dep[1] or arr[1] > horizon):
                     leg = None
             except (OSError, sqlite3.Error, ValueError, TypeError, KeyError, IndexError):
+                budget._stop("direct_schedule_unavailable")
                 leg = None
             direct_cache[key] = leg
         return direct_cache[key]
@@ -552,9 +627,10 @@ def plan_multimodal(bus_conn, metro_conn, walk_graph, origin, destination,
                     "note":"Wait at the same exact indexed bus stop. Minimum five-minute assumed floor or stricter explicit GTFS rule; interval uses conservative schedule bounds. Access, actual service and connection are unverified. No transfer walk is inferred."}
                 ew,_=_timed_walk(walk_b,"egress",arr2[1]);collect("bus",[l1,l2],[aw,ew],transfer)
         except (OSError,sqlite3.Error,ValueError,TypeError,KeyError,IndexError):
+            budget._stop("bus_change_unavailable")
             return
 
-    transfer_tasks=list(direct_tasks.get("bus",[])) if bus_only and bus_transfers else []
+    transfer_tasks=list(direct_tasks.get("bus",[])) if (bus_only or automatic) and bus_transfers else []
 
     for mode in active_modes:
         before = budget.direct_calls
@@ -565,11 +641,12 @@ def plan_multimodal(bus_conn, metro_conn, walk_graph, origin, destination,
     if transfer_tasks and budget.allow():
         run_bus_transfer_task(transfer_tasks.pop(0))
 
-    catalogue = () if bus_only else (_load_interchanges() if transfers is None else transfers)
+    compare_mixed = not bus_only and (not automatic or (bus_transfers and len(active_modes) == 2 and walk_graph is not None))
+    catalogue = (_load_interchanges() if transfers is None else transfers) if compare_mixed else ()
     if isinstance(catalogue, (list, tuple)):
         checked_pairs = set()
         resolved = _local_transfers(catalogue, bus_conn, metro_conn, budget)
-        if not bus_only and transfers is None:
+        if compare_mixed and transfers is None:
             coverage["interchanges_configured"] = bool(resolved)
             if not resolved:
                 notes.append("Bus-metro changes disabled. Local configuration is missing, invalid or unmatched.")
@@ -587,6 +664,7 @@ def plan_multimodal(bus_conn, metro_conn, walk_graph, origin, destination,
             try:
                 bus, metro = _stop(bus_conn, bus_id), _stop(metro_conn, metro_id)
             except sqlite3.Error:
+                budget._stop("interchange_unavailable")
                 continue
             if not bus or not metro:
                 continue
@@ -599,6 +677,11 @@ def plan_multimodal(bus_conn, metro_conn, walk_graph, origin, destination,
                 transfer_walk = _walk(walk_graph, change_a, change_b, MAX_TRANSFER_M, MAX_TRANSFER_SNAP_M)
                 if transfer_walk is None:
                     continue
+                if automatic:
+                    from .walk_to_stops import verify_directed_path
+                    if (len(transfer_walk["path"]) < 2 or verify_directed_path(
+                            walk_graph, transfer_walk, change_a, change_b, walk_graph.source_digest()) is not True):
+                        continue
                 transfer = {"facility": facility, "source": source,
                             "from_stop_id": change_a["stop_id"], "to_stop_id": change_b["stop_id"],
                             "from_mode": first_mode, "to_mode": second_mode,
@@ -657,7 +740,7 @@ def plan_multimodal(bus_conn, metro_conn, walk_graph, origin, destination,
     selected = []
     seen_modes = set()
     for j in ordered:
-        group=(j["mode"],j["transfers"]) if bus_only and bus_transfers else j["mode"]
+        group=(j["mode"],j["transfers"]) if (bus_only or automatic) and bus_transfers else j["mode"]
         if group not in seen_modes:
             selected.append(j)
             seen_modes.add(group)
@@ -674,3 +757,74 @@ def plan_multimodal(bus_conn, metro_conn, walk_graph, origin, destination,
                           if coverage["search_truncated"] else
                           (("No direct or exact same-stop bus journey was supported by both the indexed schedule and mapped pedestrian paths in this bounded pilot." if bus_transfers else "No direct bus journey was supported by both the indexed schedule and mapped pedestrian paths in this bounded pilot.") if bus_only else "No direct or one-interchange journey was supported by both the indexed schedule and mapped pedestrian paths in this bounded pilot."))
     return base
+
+
+def recommendation(result, depart, deadline, allow_transfer, walking_ready):
+    """Compare latest arrival bounds from one common departure, including all waits."""
+    coverage = result["coverage"]
+    rows = result["journeys"]
+    for row in rows:
+        row["total_elapsed_seconds"] = math.ceil((_instant(row["arrival_window"][1]) - depart).total_seconds())
+    rows.sort(key=lambda row: (row["total_elapsed_seconds"], row["transfers"],
+                               row["total_walk_estimated_seconds"], repr(_signature(row))))
+    # Reserve room for genuinely different services before repeating a mode.
+    unique = {}
+    for row in rows:
+        unique.setdefault(_signature(row), row)
+    rows = list(unique.values())
+    chosen = []
+    seen = set()
+    for row in rows:
+        group = row["mode"], row.get("transfer", {}).get("kind"), row["transfers"]
+        if group not in seen:
+            chosen.append(row)
+            seen.add(group)
+    chosen.extend(row for row in rows if row not in chosen)
+    rows = sorted(chosen[:MAX_RESULTS], key=rows.index)
+    best = 0 if rows else None
+    recommended = best if rows and (deadline is None or _instant(rows[0]["arrival_window"][1]) <= deadline) else None
+    partial = coverage["search_truncated"]
+    status = "ok" if rows else "partial_no_option" if partial else "no_route"
+    next_step = ""
+    if recommended is not None:
+        title = "Fastest supported option"
+        reason = (f"{math.ceil(rows[0]['total_elapsed_seconds']/60)} min from your departure, including scheduled waits, "
+                  "walking and changes. Ranked by latest estimated arrival, not live service.")
+        if partial:
+            reason += " Search incomplete; faster options may exist."
+    elif rows:
+        title = "No checked option meets your deadline"
+        reason = "Even the earliest conservative arrival estimate is later than your deadline."
+        next_step = "Try leaving earlier or choose a different arrival deadline."
+    else:
+        title = "Search incomplete" if partial else "No supported journey found"
+        missing = [side for side in ("access", "egress") if not any(coverage[f"candidate_{side}_counts"].values())]
+        if partial and coverage.get("truncation_reason") in {
+                "search_time_budget", "direct_schedule_call_budget", "mapped_walk_call_budget",
+                "direct_schedule_incomplete", "direct_schedule_unavailable", "bus_change_unavailable",
+                "stop_pair_lookup_unavailable", "interchange_unavailable"}:
+            reason = "Not all stops and scheduled connections could be checked."
+            next_step = "Retry with exact indexed stops or try a different departure time."
+        elif missing:
+            where = "From" if missing[0] == "access" else "To"
+            if not walking_ready:
+                reason = f"No exact eligible stop at {where}. The local walking index is unavailable."
+                next_step = "Choose exact indexed stops or restore the walking index."
+            elif not any(coverage["directional_shortlists"][missing[0]].values()):
+                reason = f"No eligible indexed stop confirmed within 1.8 km of {where} in this direction."
+                next_step = "Check the stop direction or choose another nearby mapped access point."
+            else:
+                reason = f"No directed walking path or exact eligible stop confirmed at {where}."
+                next_step = "Choose a mapped access point or search for an exact stop."
+        elif not allow_transfer and not coverage["direct_schedule_checks"]:
+            reason = "No direct trip joined the checked stop IDs in this direction."
+            next_step = "Allow changes or choose different indexed stops."
+        else:
+            reason = "No eligible scheduled departure or permitted connection confirmed in the next 24 hours."
+            next_step = "Check the date and departure time or try different stops."
+        reason += " Other journeys may exist."
+    return {**result, "network": "automatic", "status": status, "journeys": rows,
+            "selected": best, "recommended_index": recommended, "live_requested": False,
+            "saved_profile": False, "allow_transfer": allow_transfer, "reason": reason,
+            "decision": {"title": title, "reason": reason, "next_step": next_step,
+                         "schedule_best_index": best, "recommended_index": recommended}}

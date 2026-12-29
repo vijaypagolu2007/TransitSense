@@ -13,7 +13,7 @@ import argparse
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT),str(ROOT/'scripts'),str(ROOT/'tests')]
 from ui_fixture import server_context
-from verify_browser import start_page,wait_action,no_overflow,navbar_visible,map_credit_visible
+from verify_browser import start_page,select_journey_type,wait_action,no_overflow,navbar_visible,map_credit_visible
 from verify_v11_browser import select_coordinate
 from test_v16_transfer_qa import transfer_fixture,verify_journey
 from test_v18_integration import provider_snapshot,observation
@@ -28,7 +28,7 @@ def check(browser,size,scheme,out):
         provider_snapshot(up,rows=rows)
         ctx,page,traffic,attempted,errors=start_page(browser,url,size,color_scheme=scheme)
         try:
-            page.locator('#commute-mode').select_option('multimodal')
+            select_journey_type(page, 'multimodal')
             select_coordinate(page,'origin',f.origin);select_coordinate(page,'destination',f.destination)
             if page.locator('.location-options:not(#stop-board-panel)').get_attribute('open') is not None:
                 page.locator('.location-options:not(#stop-board-panel) summary').click()
