@@ -7,7 +7,7 @@ from pathlib import Path
 import argparse
 from unittest.mock import patch
 from ui_fixture import server_context
-from verify_browser import select_journey_type, start_page, wait_action, toolbar_visible, no_overflow, map_credit_visible
+from verify_browser import select_pin, select_journey_type, start_page, wait_action, toolbar_visible, no_overflow, map_credit_visible
 from test_v11_walk_multimodal import MixedTemporalQATests,NOW
 from transitsense.console import ConsoleService
 
@@ -23,14 +23,6 @@ def service_fixture():
             yield service,fixture.origin,fixture.destination
     finally:fixture.doCleanups()
 
-def select_coordinate(page,side,p):
-    if page.locator('.location-options:not(#stop-board-panel)').get_attribute('open') is None:
-        page.locator('.location-options:not(#stop-board-panel) summary').click()
-    page.locator('#pin-lat').fill(str(p['lat']))
-    page.locator('#pin-lon').fill(str(p['lon']))
-    page.locator('#coords-'+side).click()
-    page.wait_for_function("(side)=>document.querySelector('#'+side+'-query').value.includes('pin')",arg=side)
-
 def run(browser,out,size):
     w,h=size;stem=f'{w}x{h}'
     with service_fixture() as (svc,origin,dest),server_context(svc) as url:
@@ -39,8 +31,7 @@ def run(browser,out,size):
             select_journey_type(page, 'multimodal')
             assert page.locator('#search-kind').input_value()=='places'
             assert page.locator('#search-kind').is_disabled()
-            select_coordinate(page,'origin',origin);select_coordinate(page,'destination',dest)
-            if page.locator('.location-options:not(#stop-board-panel)').get_attribute('open') is not None:page.locator('.location-options:not(#stop-board-panel) summary').click()
+            select_pin(page,'origin',origin);select_pin(page,'destination',dest)
             assert not page.locator('#check-button').is_disabled()
             page.locator('#trip-options summary').click()
             page.locator('#depart-at').fill('2026-12-25T08:00')

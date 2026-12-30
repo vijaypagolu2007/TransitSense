@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.2 · Nearby bus stops and map-pin journeys
+
+- Removed manual latitude and longitude entry from Advanced. Place search, map pins and keyboard selection remain available.
+- Nearby stop search now lists indexed stops by straight-line distance and shows a mapped walk only when the graph supports it. Selecting a stop opens its scheduled departures.
+- Automatic compares scheduled bus journeys with mapped walks at either end and direct walks for eligible pins or places. The map distinguishes walks from bus shapes, and the journey summary includes leg distances where available, estimated durations and total time.
+- Fixed stale search messages, results hidden after a mobile tap and valid journey replies lost when switching tabs. Failed or partial searches now explain the relevant limits and suggest a next step.
+
 ## 1.0.1 · Journey planning improvements
 
 - Automatic schedule comparison preserves bus and metro stop identity, checks additional directed walking candidates and ranks by total time. Missing access, missing indexes, incomplete searches and missed deadlines have distinct explanations.

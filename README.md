@@ -1,8 +1,10 @@
-# TransitSense Hyderabad · v1.0.1 (local review)
+# TransitSense Hyderabad · v1.0.2
 
 TransitSense compares published bus and metro journeys in Hyderabad with a departure time and an optional arrival deadline. You can check a stop board, inspect a mapped walk between buses, and revisit a saved commute. A local Python service runs the planner and opens its data to a browser on the same computer.
 
-**Unpublished working copy based on v1.0.0.** The source includes a street map. To run the planner, build a local bus timetable index from separately acquired data. No Gemini key is required. This single-user prototype has no verified real-world arrival accuracy or public hosting assessment.
+**New in v1.0.2** · Pick a point on the map to find nearby bus stops or plan a journey with mapped walks at either end of a scheduled bus ride. The planner also compares a direct walk when the walking graph supports one. Place search and map pins replace manual coordinate entry.
+
+The source includes a street map. To run the planner, build a local bus timetable index from separately acquired data. Mapped walks require a local walking graph. No Gemini key is required. This single-user prototype has no verified real-world arrival accuracy or public hosting assessment.
 
 ## Start on Windows
 
@@ -20,9 +22,11 @@ Open [http://127.0.0.1:8765/](http://127.0.0.1:8765/) and press **Ctrl+C** in th
 ## Try a journey
 
 1. Search **From** and **To** and choose a local place, bus stop or metro station. To use a pin, focus the field, choose **Pick From/To on map**, then tap or pan with the arrows and press Enter. Escape cancels. A place anchor is not a verified entrance.
-2. Set **Leave & arrive by** in IST. Choose **Check journey**. Automatic compares supported schedules by elapsed time, including waiting, walks, changes and station allowances. A late option can be inspected but is not recommended. Use **View details** for timing, evidence and limits.
-3. **Advanced** holds Bus only, Metro only, direct-only, manual coordinates and the separate exact-stop, saveable point and delay-test tools. Automatic is temporary. Without a walking graph, select exact indexed endpoints. Missing schedules disable their mode. A bus–metro change requires [private configuration](SETUP.md#optional-interchanges), a directed mapped path and enough time.
+2. Set **Leave & arrive by** in IST. Choose **Check journey**. Automatic compares scheduled trips and, for a pin or place, direct mapped walks up to 5 km. Total time includes waits, walking, changes and any allowances for station access or gaps between points and the mapped path. The map leaves those gaps undrawn. Use **View details** for timing, evidence and limits. You can inspect a late option even when none meets your deadline.
+3. **Advanced** holds Bus only, Metro only, direct-only and the separate exact-stop, saveable point and delay-test tools. Automatic is temporary. Without a walking graph, select exact indexed endpoints. Missing schedules disable their mode. A bus–metro change requires [private configuration](SETUP.md#optional-interchanges), a directed mapped path and enough time.
 4. Open **Saved** for stored journeys, explicit checks and foreground watches. **Activity** shows the selected trip, watch status, available past evidence and separate synthetic replay. The bottom-right assistant opens without requesting data. **Load** reads local auto commutes. Gemini is optional; read [what each action shares](SECURITY.md).
+
+For a nearby stop, open **Bus stop departures → Find stop near a map point**. Select a pin to see up to ten indexed stops within 1.8 km. The list shows straight-line distances, plus mapped walking estimates where a directed path was verified. Select a stop to see its published departures. The walking estimate on this board excludes the gaps at the ends.
 
 A partial search is not evidence of absent service. Check the date, departure, direction and exact stop. Where supported, try a mapped access suggestion. Its gap to the original landmark is excluded. Observed vehicles do not verify a trip or ETA.
 
@@ -34,13 +38,15 @@ To compare walks and a configured interchange, run `python -B scripts/verify_101
 
 ## Verify a clean source copy
 
-Run these checks before generating local data. The full regression suite also requires Node.js on PATH for JavaScript tests. Use a standard Python build with assertions enabled. They use synthetic inputs for transit and memory, plus bundled assets. See [release review](RELEASE.md) for the measured results, exclusions and remaining decisions.
+Run these checks before generating local data. The full regression suite also requires Node.js on PATH for JavaScript tests. Use a standard Python build with assertions enabled. The checks use synthetic inputs for transit and memory, plus bundled assets.
 
 ```cmd
 python -B -m unittest discover -s tests
 python -B -m scripts.verify_release
 python -B -m scripts.audit_release
 ```
+
+Separate [v1.0.2 browser checks](RELEASE.md#real-index-validation) used local bus schedules, route shapes and a walking graph. The searches were bounded and schedule-based. Metro was unavailable. The results do not establish live arrival times or coverage for every pair of pins.
 
 ## Further reading
 

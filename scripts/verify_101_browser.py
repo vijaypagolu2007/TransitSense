@@ -61,7 +61,8 @@ def contrast(page):
 
 def exercise(page, tag, traffic, capture):
     assert page.locator("#commute-mode").input_value() == "recommend"
-    assert page.locator("#commute-mode").is_hidden() and page.locator("#pin-lat").is_hidden()
+    assert page.locator("#commute-mode").is_hidden()
+    assert page.locator("#pin-lat, #pin-lon, #coords-origin, #coords-destination").count() == 0
     assert not page.locator("#street-online").is_checked()
     assert page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches")
     assert page.locator("#map").get_attribute("data-map-theme") == "light"
@@ -288,6 +289,64 @@ def compare_places(browser, channel):
             ctx.close()
 
 
+def check_pin_journeys(browser, channel, size):
+    """Exercise Automatic with real map clicks, fictional bus shapes and no metro."""
+    from test_v11_walk_multimodal import point
+    from test_v70_point_api import fixture
+    from verify_browser import select_pin, start_page, wait_action
+
+    with fixture() as (svc, calls), server_context(svc) as origin:
+        ctx, page, traffic, external, errors = start_page(browser, origin, size, has_touch=size[0] <= 375)
+        try:
+            select_pin(page, "origin", point(0, 0))
+            select_pin(page, "destination", point(42, 0))
+            if size[0] == 375:
+                # Reproduce a tab being hidden after submission. Keep the
+                # genuine local response and all request scope checks intact.
+                def background_tab(route):
+                    page.evaluate("""() => {
+                        Object.defineProperty(document, 'hidden', {value:true, configurable:true});
+                        document.dispatchEvent(new Event('visibilitychange'));
+                    }""")
+                    route.continue_()
+
+                page.route(origin + "/api/recommend", background_tab, times=1)
+            r = wait_action(page, "#check-button", "recommend")
+            assert r["recommended_index"] == 0, r
+            trip = r["journeys"][0]
+            assert [w["kind"] for w in trip["walks"]] == ["access", "egress"]
+            assert trip["legs"][0]["geometry"]["type"] == "gtfs_shape"
+            page.locator('#map[data-walk-legs="2"][data-route-shape-legs="1"]').wait_for()
+            if size[0] == 375:
+                assert page.evaluate("document.hidden")
+                page.evaluate("""() => {
+                    delete document.hidden;
+                    document.dispatchEvent(new Event('visibilitychange'));
+                }""")
+            summary = page.locator("#journey-summary").text_content()
+            assert summary.count("Walk ·") == 2 and "km" in summary and "min total" in summary, summary
+            no_overflow(page, channel + " two pin journey")
+            page.locator("#toggle-search").click()
+            page.locator("#destination-query").fill("B0")
+            wait_action(page, "#search-destination", "point-catalog")
+            page.locator("#search-results button").filter(has_text="Indexed bus stop B0").first.click()
+            for reverse in (False, True):
+                if reverse:
+                    page.locator("#toggle-search").click()
+                    page.locator("#swap-stops").click()
+                r = wait_action(page, "#check-button", "recommend")
+                assert r["journeys"][0]["mode"] == "walk", r
+                page.locator('#map[data-walk-legs="1"][data-route-shape-legs="0"]').wait_for()
+                assert page.locator("#journey-title").inner_text() == "Walk only"
+                assert "Board Bus" not in page.locator("#journey-summary").inner_text()
+                no_overflow(page, channel + " direct walk")
+            assert traffic.count(("POST", "/api/recommend")) == 3
+            assert not any((external, errors, calls, svc.memory_db.exists())), (external, errors, calls)
+            print("PASS", channel, size, "mapped access, scheduled bus shape, egress and two-way direct walk", flush=True)
+        finally:
+            ctx.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--demo-places", action="store_true", help="Serve the mapped walking and mixed fixture.")
@@ -323,6 +382,9 @@ def main():
             browser = pw.chromium.launch(channel=channel, args=["--disable-webgl"])
             try:
                 compare_places(browser, channel)
+                for width in (375, 1440):
+                    if not args.width or width in args.width:
+                        check_pin_journeys(browser, channel, (width, SIZES[width]))
                 for width in args.width or SIZES:
                     for scheme in ("light", "dark"):
                         results.append(run(browser, channel, origin, width, scheme))

@@ -37,7 +37,8 @@ def _source(raw,graph_digest):
     return base
 
 
-def validate_path(raw,point,stop,graph_digest):
+def validate_path(raw,point,stop,graph_digest,*,maximum=MAX_WALK_M,
+                  origin_limit=MAX_SNAP_M,destination_limit=MAX_SNAP_M):
     """Allowlist a WalkingGraph.route result, with bounded geometry and honest endpoint gaps.
 
     The caller must supply the trusted local graph's result and digest. Path
@@ -55,9 +56,13 @@ def validate_path(raw,point,stop,graph_digest):
         vals=[raw.get(k) for k in fields]
         if any(type(v) is not int or v<0 for v in vals):return None
         distance,seconds,origin_gap,dest_gap=vals
-        if distance<=0 or seconds<=0 or max(origin_gap,dest_gap)>MAX_SNAP_M or distance+origin_gap+dest_gap>MAX_WALK_M:return None
+        if not (0 < maximum <= walking.MAX_DISTANCE_M and 0 <= origin_limit <= walking.MAX_SNAP_M
+                and 0 <= destination_limit <= walking.MAX_SNAP_M):
+            return None
+        if (distance<=0 or seconds<=0 or origin_gap>origin_limit or dest_gap>destination_limit
+                or distance+origin_gap+dest_gap>maximum):return None
         a,b=walking.distance_m(start,nodes[0]),walking.distance_m(nodes[-1],end)
-        if max(a,b)>MAX_SNAP_M or abs(a-origin_gap)>.51 or abs(b-dest_gap)>.51:return None
+        if a>origin_limit or b>destination_limit or abs(a-origin_gap)>.51 or abs(b-dest_gap)>.51:return None
         if distance+.51<walking.distance_m(nodes[0],nodes[-1]):return None
         # Graph builder uses great-circle edge lengths; _search validates
         # each stored edge within .02 m. Geometry consistency is necessary,
@@ -66,7 +71,7 @@ def validate_path(raw,point,stop,graph_digest):
         if any(not math.isfinite(x) or x<=0 or x>5000 for x in segments):return None
         total=math.fsum(segments);tolerance=.02*len(segments)
         lo=max(0.,distance-.51,total-tolerance-1e-6)
-        hi=min(distance+.51,total+tolerance+1e-6,MAX_WALK_M-a-b)
+        hi=min(distance+.51,total+tolerance+1e-6,maximum-a-b)
         if lo>hi+1e-6:return None
         lower_seconds=math.ceil(max(0.,lo+a+b-1e-6)/walking.WALK_MPS)
         upper_seconds=math.ceil((hi+a+b+1e-6)/walking.WALK_MPS)

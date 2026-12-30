@@ -318,6 +318,7 @@ def load_shape_geometry(conn, leg, schematic, shape_dir):
         if not route:
             return None
         return {"type":"gtfs_shape","points":schematic["points"],"path":route,"note":NOTE,
+                "distance_m":round(aligned[end][0]-aligned[begin][0]),
                 "evidence":{"shape_id":row[0],"source":meta["source"] if meta["source"]==_SOURCES[mode] else "Local GTFS index","feed_version":meta["feed_version"],
                             "sha256":meta["sha256"],"max_stop_alignment_m":round(max(v[1] for v in aligned),2),
                             "alignment_scope":"complete_ordered_trip","publisher_source":_SOURCES[mode],

@@ -2,8 +2,7 @@
 from pathlib import Path
 import argparse
 from ui_fixture import server_context
-from verify_browser import select_journey_type, start_page,wait_action,no_overflow,navbar_visible,map_credit_visible
-from verify_v11_browser import select_coordinate
+from verify_browser import select_pin, select_journey_type, start_page,wait_action,no_overflow,navbar_visible,map_credit_visible
 from test_v16_transfer_qa import transfer_fixture,verify_journey
 from test_v18_integration import provider_snapshot,observation
 from test_v12_point_qa import NOW
@@ -18,8 +17,7 @@ def run(browser,out,size):
         try:
             assert page.locator('#live-opt-in').is_disabled() and not calls
             select_journey_type(page, 'multimodal')
-            select_coordinate(page,'origin',f.origin);select_coordinate(page,'destination',f.destination)
-            if page.locator('.location-options:not(#stop-board-panel)').get_attribute('open') is not None:page.locator('.location-options:not(#stop-board-panel) summary').click()
+            select_pin(page,'origin',f.origin);select_pin(page,'destination',f.destination)
             page.locator('#trip-options summary').click()
             page.locator('#point-network').select_option('bus_only')
             page.locator('#bus-transfer-opt-in').check()

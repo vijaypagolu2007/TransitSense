@@ -96,9 +96,9 @@ class _BudgetGraph:
         answer = self.graph.route(*args, **kwargs)
         return answer if self.budget.allow() else None
 
-    def _eligible_snap(self, point):
+    def _eligible_snap(self, point, limit=MAX_SNAP_M):
         """Only a preliminary nearest-node observation; never path evidence."""
-        key=point['lat'],point['lon']
+        key=point['lat'],point['lon'],limit
         if not self.budget.allow():
             return None
         if key in self.snap_cache:
@@ -114,7 +114,7 @@ class _BudgetGraph:
                 if not walking._valid_metadata(meta) or meta['sha256']!=self.digest:
                     self.budget.truncate('snap_screen_source_unavailable')
                     return None
-                snap=self.graph._snap(conn,*key,MAX_SNAP_M)
+                snap=self.graph._snap(conn,*key)
         except (OSError,sqlite3.Error,ValueError,TypeError,KeyError,AttributeError,RuntimeError,OverflowError):
             self.budget.truncate('snap_screen_source_unavailable')
             return None
@@ -125,14 +125,14 @@ class _BudgetGraph:
         self.snap_cache[key]=answer
         return answer
 
-    def screen_pair(self,a,b):
-        first=self._eligible_snap(a);last=self._eligible_snap(b)
+    def screen_pair(self,a,b,origin_limit=MAX_SNAP_M,destination_limit=MAX_SNAP_M):
+        first=self._eligible_snap(a, origin_limit);last=self._eligible_snap(b, destination_limit)
         result=first is not None and last is not None and first is not False and last is not False and first!=last
         if not result:self.budget.snap_screen_rejections+=1
         return result
 
 
-def _shortlist(conn, point, direction, budget, snap_screening=False, *, include_headways=False):
+def _shortlist(conn, point, direction, budget, snap_screening=False, *, include_headways=False, preferred=None):
     """Directional exact indexed stop shortlist, not geometrically nearest alone."""
     if direction == 'access':
         gate = ('a.departure IS NOT NULL AND a.departure>=0 AND COALESCE(a.pickup_type,0)=0 '
@@ -164,25 +164,29 @@ def _shortlist(conn, point, direction, budget, snap_screening=False, *, include_
         distance = _distance(point, {'lat': lat, 'lon': lon})
         if distance <= MAX_ACCESS_M:
             ranked.append((distance, sid))
-    ranked.sort()
+    # A selected, eligible identity must survive the cap even in a cluster of
+    # more than thirty stops at exactly the same coordinates.
+    ranked.sort(key=lambda pair: (pair[1] != preferred, *pair))
     shortlist_limit=MAX_SCREEN_CANDIDATES if snap_screening else MAX_NEARBY
     if len(ranked) > shortlist_limit:
         budget.truncate(direction+'_shortlist_cap')
     return [sid for _, sid in ranked[:shortlist_limit]]
 
 
-def _geometry_exact(path, a, b, proof, maximum):
+def _geometry_exact(path, a, b, proof, maximum, origin_limit=MAX_SNAP_M, destination_limit=MAX_SNAP_M):
     if not isinstance(path, list) or len(path) < 2:
         return False
     gaps = (_distance(a, path[0]), _distance(b, path[-1]))
-    if (max(gaps) > MAX_SNAP_M or any(abs(expected - proof[key]) > .51
+    if (gaps[0] > origin_limit or gaps[1] > destination_limit or any(abs(expected - proof[key]) > .51
             for expected, key in zip(gaps, ('origin_snap_m', 'destination_snap_m')))):
         return False
     metres = math.fsum(_distance(x, y) for x, y in zip(path, path[1:]))
     return metres + sum(gaps) <= maximum
 
 
-def _endpoints(conn, graph, point, direction, digest, budget, snap_screening=False):
+def _endpoints(conn, graph, point, direction, digest, budget, snap_screening=False, point_limit=MAX_SNAP_M):
+    limits = dict(origin_limit=point_limit if direction == "access" else MAX_SNAP_M,
+                  destination_limit=point_limit if direction == "egress" else MAX_SNAP_M)
     candidates = []
     pending = _shortlist(conn, point, direction, budget, snap_screening)
     budget.shortlists[direction] = len(pending)
@@ -199,7 +203,7 @@ def _endpoints(conn, graph, point, direction, digest, budget, snap_screening=Fal
         a, b = (point, stop) if direction == 'access' else (stop, point)
         exact=(point['lat'],point['lon'])==(stop['lat'],stop['lon'])
         if snap_screening:
-            if not exact and not graph.screen_pair(a,b):
+            if not exact and not graph.screen_pair(a,b,**limits):
                 continue
             if eligible>=MAX_NEARBY:
                 budget.truncate(direction+'_snap_eligible_cap')
@@ -221,14 +225,14 @@ def _endpoints(conn, graph, point, direction, digest, budget, snap_screening=Fal
             zero['note']='The selected point exactly matches the indexed stop coordinates. No pedestrian path, physical entrance/access or actual boarding is verified.'
             candidates.append((stop,zero))
             continue
-        raw = graph.route(a, b, max_distance_m=MAX_ACCESS_M, max_snap_m=MAX_SNAP_M)
-        proof = validate_path(raw, a, b, digest)
-        if proof is None or not _geometry_exact(proof['path'], a, b, proof, MAX_ACCESS_M):
+        raw = graph.route(a, b, max_distance_m=MAX_ACCESS_M, max_snap_m=max(limits.values()))
+        proof = validate_path(raw, a, b, digest, **limits)
+        if proof is None or not _geometry_exact(proof['path'], a, b, proof, MAX_ACCESS_M, **limits):
             continue
         if not budget.allow():
             break
         budget.proof_checks+=1
-        verified = verify_directed_path(graph, proof, a, b, digest)
+        verified = verify_directed_path(graph, proof, a, b, digest, **limits)
         if verified is None:
             budget.truncate(direction+'_graph_proof_cap')
         if verified is not True or not budget.allow():
@@ -360,7 +364,8 @@ def _pair_has_direct(conn,a,b):
         (a['stop_id'],b['stop_id'])).fetchone() is not None
 
 
-def plan(conn,graph,origin,destination,depart,deadline=None,*,allow_transfer=True,snap_screening=False):
+def plan(conn,graph,origin,destination,depart,deadline=None,*,allow_transfer=True,snap_screening=False,
+         endpoint_limits=(MAX_SNAP_M, MAX_SNAP_M)):
     """Plan fixed points using a bounded sample of verified exact-stop pairs.
 
     Inputs are timezone-aware datetimes and selected coordinates. At most
@@ -392,7 +397,9 @@ def plan(conn,graph,origin,destination,depart,deadline=None,*,allow_transfer=Tru
                   **({'snap_probes':budget.snap_probes,'snap_cache_hits':budget.snap_cache_hits,'snap_screen_rejections':budget.snap_screen_rejections} if snap_screening is True else {}),
                   'elapsed_seconds':round(monotonic()-budget.begin,3)},'notes':[NOTE],**({'reason':reason} if reason else {})}
 
-    if (type(allow_transfer) is not bool or type(snap_screening) is not bool or start is None or origin is None or destination is None
+    if (not isinstance(endpoint_limits, tuple) or len(endpoint_limits) != 2
+            or any(x not in (MAX_SNAP_M, walking.MAX_SNAP_M) for x in endpoint_limits)
+            or type(allow_transfer) is not bool or type(snap_screening) is not bool or start is None or origin is None or destination is None
             or (origin['lat'],origin['lon'])==(destination['lat'],destination['lon'])
             or deadline is not None and (by is None or by<=start or by-start>timedelta(hours=24))):
         return answer('invalid_request',reason='Choose distinct Hyderabad points, a dated departure and optional later deadline within one day.')
@@ -407,8 +414,10 @@ def plan(conn,graph,origin,destination,depart,deadline=None,*,allow_transfer=Tru
         meta=meta0
         def same_scope():
             return _scope(conn)[0]==scope and _digest(graph)==digest
-        access=_endpoints(conn,wrapped,origin,'access',digest,budget,snap_screening)
-        egress=_endpoints(conn,wrapped,destination,'egress',digest,budget,snap_screening) if budget.allow() else []
+        if endpoint_limits != (MAX_SNAP_M, MAX_SNAP_M):
+            coverage.update(max_origin_snap_m=endpoint_limits[0], max_destination_snap_m=endpoint_limits[1])
+        access=_endpoints(conn,wrapped,origin,'access',digest,budget,snap_screening,endpoint_limits[0])
+        egress=_endpoints(conn,wrapped,destination,'egress',digest,budget,snap_screening,endpoint_limits[1]) if budget.allow() else []
         coverage['candidate_access_count']=len(access);coverage['candidate_egress_count']=len(egress)
         if not same_scope():
             return answer('unavailable',reason='Local source changed; all candidates discarded.')

@@ -186,7 +186,7 @@ def _v7_graph_provenance(graph, digest):
     return base, refresh
 
 
-def _verify_v7_point_walk(walk, a, b, start, kind, graph_evidence, meta):
+def _verify_v7_point_walk(walk, a, b, start, kind, graph_evidence, meta, point_limit=30):
     """Recheck returned geometry, local source, endpoint identity and timing.
 
     The core already verifies directed graph edges. This boundary neither
@@ -234,12 +234,13 @@ def _verify_v7_point_walk(walk, a, b, start, kind, graph_evidence, meta):
         dist = walk["mapped_distance_m"]
         seconds = walk["mapped_walk_seconds"]
         offsets = (walk["origin_snap_m"], walk["destination_snap_m"])
+        limits = (point_limit if kind == "access" else 30, point_limit if kind == "egress" else 30)
         maximum = 600 if kind == "transfer" else 1800
         gaps = (walking.distance_m(endpoint_a, points[0]), walking.distance_m(points[-1], endpoint_b))
         segments = [walking.distance_m(x, y) for x, y in zip(points, points[1:])]
         metres = math.fsum(segments)
         if (dist <= 0 or seconds != math.ceil(dist / walking.WALK_MPS)
-                or max(offsets + gaps) > 30 or
+                or any(max(x, y) > limit for x, y, limit in zip(offsets, gaps, limits)) or
                 any(abs(x - y) > .51 for x, y in zip(offsets, gaps))
                 or any(not math.isfinite(x) or not 0 < x <= 5000 for x in segments)
                 or abs(metres - dist) > .51 + .02 * len(segments)
@@ -262,7 +263,7 @@ def _verify_v7_point_walk(walk, a, b, start, kind, graph_evidence, meta):
 
 
 def _verify_v7_point_journey(conn, journey, origin, destination, depart,
-                             deadline, allow_transfer, graph_evidence, meta):
+                             deadline, allow_transfer, graph_evidence, meta, endpoint_limits=(30, 30)):
     """Independently pin a candidate's exact stops and complete time chain."""
     from .bus_walk_transfer_policy import get_stop, transfer_rule, transfer_timing, validate_leg
     try:
@@ -276,7 +277,7 @@ def _verify_v7_point_journey(conn, journey, origin, destination, depart,
         end = get_stop(conn, legs[-1]["to_stop_id"])
         if start is None or end is None:
             raise Unavailable("Local bus stop identity could not be verified.")
-        ready = _verify_v7_point_walk(walks[0], origin, start, depart, "access", graph_evidence, meta)
+        ready = _verify_v7_point_walk(walks[0], origin, start, depart, "access", graph_evidence, meta, endpoint_limits[0])
         first = validate_leg(conn, legs[0], start["stop_id"], legs[0]["to_stop_id"], ready)
         if first is None:
             raise Unavailable("Local dated bus leg could not be verified.")
@@ -302,7 +303,7 @@ def _verify_v7_point_journey(conn, journey, origin, destination, depart,
             bus_arrival = second[1]
         elif journey.get("transfer") is not None:
             raise Unavailable("Unexpected transfer on a direct bus journey.")
-        arrival = _verify_v7_point_walk(walks[-1], end, destination, bus_arrival, "egress", graph_evidence, meta)
+        arrival = _verify_v7_point_walk(walks[-1], end, destination, bus_arrival, "egress", graph_evidence, meta, endpoint_limits[1])
         stamp = arrival.isoformat()
         deadline_status = ("not_requested" if deadline is None else
                            "schedule_suggests_within_deadline" if arrival <= deadline else
@@ -685,12 +686,16 @@ class ConsoleService:
         return origin, destination, depart, deadline
 
     def _point_sources(self, automatic=False):
-        rows = []
         files = [self.index_dir / "bus.sqlite3", self.walk_dir / "walk.sqlite3",
                  self.shape_dir / "bus-shapes.sqlite3"]
         if automatic:
             from .multimodal import INTERCHANGE_FILE
             files.extend((self.index_dir / "metro.sqlite3", self.shape_dir / "metro-shapes.sqlite3", INTERCHANGE_FILE))
+        return self._source_signatures(files)
+
+    @staticmethod
+    def _source_signatures(files):
+        rows = []
         for file in files:
             # Static indexes must be quiescent. WAL/rollback journal
             # changes can evade the main file's stat. Do not pin -shm,
@@ -756,7 +761,8 @@ class ConsoleService:
                 bus = conns.get("bus")
                 notes.append(f"Transport filter: {transport} only.")
             result = multimodal.plan_multimodal(bus, conns.get("metro"), graph, origin, destination,
-                                                depart, deadline, limit=6, automatic=True, bus_transfers=int(allow))
+                                                depart, deadline, limit=6, automatic=True, bus_transfers=int(allow),
+                                                direct_walk=transport is None)
             if result["status"] not in ("ok", "no_route"):
                 raise Unavailable("Local schedule or walking data could not be verified. Check the indexes.")
             for journey in result["journeys"]:
@@ -770,7 +776,8 @@ class ConsoleService:
                            "snap_screening": screening, "arrive_by": payload.get("arrive_by")}
                 for side in ("origin", "destination"):
                     request[side] = {k: v for k, v in payload[side].items() if k not in ("stop_id", "metro_stop_id")}
-                extra = self._auto_point_bus(request)
+                limits = (multimodal._snap_limit(origin), multimodal._snap_limit(destination))
+                extra = self._auto_point_bus(request, endpoint_limits=limits)
                 cov = result["coverage"]
                 cov["walking_changes"] = extra["coverage"]
                 if extra["coverage"]["search_truncated"] or extra["status"] == "unavailable":
@@ -786,7 +793,7 @@ class ConsoleService:
             result["notes"].extend(notes)
             return multimodal.recommendation(result, depart, deadline, allow, graph is not None)
 
-    def _auto_point_bus(self, payload):
+    def _auto_point_bus(self, payload, *, endpoint_limits=(30, 30)):
         """Explicit schedule-only point planning; no model, live, save or watch."""
         from .walking import WalkingGraph
         from .point_bus_auto import plan, MAX_SCREEN_CANDIDATES, MAX_SNAP_PROBES, MAX_GRAPH_CALLS, MAX_PAIR_CHECKS
@@ -816,8 +823,11 @@ class ConsoleService:
             except Unavailable:
                 conn = None
             with (closing(conn) if conn is not None else nullcontext(None)):
+                options = {"snap_screening": True} if snap_screening else {}
+                if endpoint_limits != (30, 30):
+                    options["endpoint_limits"] = endpoint_limits
                 result = plan(conn, graph, origin, destination, depart, deadline,
-                              allow_transfer=allow_transfer, **({"snap_screening": True} if snap_screening else {}))
+                              allow_transfer=allow_transfer, **options)
                 require_scope()
                 # Core verifies stop identities, dated schedules, graph proof
                 # and timing. Keep the HTTP-visible scope fixed to this request.
@@ -876,7 +886,8 @@ class ConsoleService:
                                 or j.get("live_status") != "not_evaluated"):
                             raise Unavailable("Local bus journey scope could not be verified.")
                         ranks.append(_verify_v7_point_journey(
-                            conn, j, origin, destination, depart, deadline, allow_transfer, graph_provenance[0], meta))
+                            conn, j, origin, destination, depart, deadline, allow_transfer, graph_provenance[0], meta,
+                            endpoint_limits))
                         for leg in legs:
                             # Overwrite any existing geometry. The helper only
                             # promotes verified sidecar source shapes; otherwise
@@ -1343,14 +1354,41 @@ class ConsoleService:
         return {'status':'watch_ended','reason':'This watch has already ended.','stopped':False}
 
     def _nearby(self, payload):
-        _fields(payload, {"mode", "lat", "lon"}, {"limit"})
+        _fields(payload, {"mode", "lat", "lon"}, {"limit", "include_walk"})
         mode = _mode(payload["mode"])
+        include_walk = _boolean(payload, "include_walk")
+        if include_walk and mode != "bus":
+            raise BadRequest("Walking access for the departure board requires bus stops.")
         lat, lon = payload["lat"], payload["lon"]
         limit = payload.get("limit", 5)
         if not map_geometry.inside_bbox(lat, lon):
             raise BadRequest("Choose a pin inside the approximate Hyderabad demonstration area.")
         if type(limit) is not int or not 1 <= limit <= 10:
             raise BadRequest("Nearby stop limit must be between 1 and 10.")
+        if include_walk:
+            from .walking import WalkingGraph
+            from .walk_to_stops import discover
+            # Geographic candidates depend only on the bus index. A writer or
+            # missing file on an optional sidecar must not hide those stops.
+            def walk_signature():
+                try:
+                    return self._source_signatures([self.walk_dir / "walk.sqlite3"])[0]
+                except (OSError, Unavailable):
+                    return None
+
+            bus = [self.index_dir / "bus.sqlite3"]
+            before = self._source_signatures(bus)
+            walk_before = walk_signature()
+            graph = WalkingGraph(self.walk_dir) if walk_before else None
+            with closing(self._index("bus")) as conn:
+                result = discover(conn, graph, {"lat": lat, "lon": lon}, limit)
+            if before != self._source_signatures(bus):
+                raise Unavailable("The bus index changed during the search. Pick the point again.")
+            if result["candidates"] and walk_before != walk_signature():
+                for stop in result["candidates"]:
+                    stop.pop("walk", None)
+                result["walking_status"] = "unavailable"
+            return result
         with closing(self._index(mode)) as conn:
             candidates = map_geometry.nearby_stops(conn, lat, lon, limit)
         return {"status": "ok", "mode": mode, "lat": lat, "lon": lon,

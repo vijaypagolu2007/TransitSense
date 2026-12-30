@@ -18,6 +18,7 @@ network basemap styling. Review the images manually before accepting a design.
 from __future__ import annotations
 
 import argparse
+import math
 from pathlib import Path
 import json
 import sys
@@ -43,9 +44,9 @@ def screenshot(page, output, stem):
     return path.name
 
 
-def start_page(browser, origin, size, color_scheme='light', missing_streets=False):
+def start_page(browser, origin, size, color_scheme='light', missing_streets=False, *, has_touch=False):
     ctx = browser.new_context(viewport={'width': size[0], 'height': size[1]},
-        device_scale_factor=1, color_scheme=color_scheme, reduced_motion='reduce',
+        device_scale_factor=1, color_scheme=color_scheme, reduced_motion='reduce', has_touch=has_touch,
         locale='en-IN', timezone_id='Asia/Kolkata', service_workers='block')
     # Fresh profiles must stay local without a seeded preference.
     page = ctx.new_page()
@@ -100,6 +101,40 @@ def select_journey_type(page, mode):
     if page.locator('#advanced').get_attribute('open') is None:
         page.locator('#advanced > summary').click()
     page.locator('#commute-mode').select_option(mode)
+
+
+def click_pin(page, p):
+    """Click a fixture location in the actual Mercator map, panning past overlays."""
+    def northing(lat):
+        return math.asinh(math.tan(math.radians(lat)))
+
+    x = (p["lon"] - 78.2) / (78.7 - 78.2)
+    y = (northing(17.7) - northing(p["lat"])) / (northing(17.7) - northing(17.2))
+    for _ in range(12):
+        bounds = page.locator(".ts-map-coverage").bounding_box()
+        target = (bounds["x"] + x * bounds["width"], bounds["y"] + y * bounds["height"])
+        if page.evaluate("p=>!!document.elementFromPoint(...p)?.closest('#map')", target):
+            if page.evaluate("navigator.maxTouchPoints > 0"):
+                page.touchscreen.tap(*target)
+            else:
+                page.mouse.click(*target)
+            return
+        size = page.locator("#map").bounding_box()
+        dx, dy = target[0] - size["width"]/2, target[1] - size["height"]/2
+        key = ("Right" if dx > 0 else "Left") if abs(dx) > abs(dy) else ("Down" if dy > 0 else "Up")
+        page.locator("#map").press("Arrow" + key)
+        page.wait_for_function("""before => {
+            const b = document.querySelector('.ts-map-coverage').getBoundingClientRect();
+            return Math.abs(b.x-before.x)>1 || Math.abs(b.y-before.y)>1;
+        }""", arg=bounds)
+    raise AssertionError(("Fixture pin not in visible map", target))
+
+
+def select_pin(page, side, point):
+    page.locator("#" + side + "-query").focus()
+    page.locator("#pick-point").click()
+    click_pin(page, point)
+    page.wait_for_function("side=>document.querySelector('#'+side+'-query').value.includes('pin')", arg=side)
 
 
 def choose_stop(page, field, query):
@@ -303,20 +338,17 @@ def run_flow(page, traffic, counters, service, output, stem):
     select_journey_type(page, "bus")
 
     if page.viewport_size['width'] == 320:
-        # Narrow viewport coordinate fallback: visible disclosure, form can
-        # be reached within its scroll region, candidates keep exact IDs.
-        page.locator('.location-options:has(#pin-lat) summary').focus()
-        page.keyboard.press('Enter')
-        page.locator('#pin-lat').fill('17.42')
-        page.locator('#pin-lon').fill('78.52')
-        near=wait_action(page,'#coords-origin','nearby')
+        # Narrow viewport pin selection still requires an exact indexed stop.
+        page.locator('#origin-query').focus()
+        page.locator('#pick-point').press('Enter')
+        with page.expect_response(lambda r: r.url.endswith('/api/nearby')) as response:
+            click_pin(page, {'lat': 17.42, 'lon': 78.52})
+        near = response.value.json()
         assert near['status']=='ok' and near['candidates'][0]['stop_id']=='beta',near
         assert 'straight-line' in page.locator('#search-results').inner_text().casefold()
         page.locator('#search-results .stop-choice').filter(has_text='Beta').first.click()
         assert 'beta' in page.locator('#origin-query').input_value().casefold()
-        if page.locator('.location-options:has(#pin-lat)').get_attribute('open') is not None:
-            page.locator('.location-options:has(#pin-lat) summary').click()
-        images.append(screenshot(page,output,stem+'-coordinate-pick'))
+        images.append(screenshot(page,output,stem+'-map-pick'))
 
     # Ad-hoc planning: select exact fixture stops via search. No profile or
     # model request is required and a memory file must not be created.

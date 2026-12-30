@@ -66,7 +66,7 @@ def _shortlist(conn,point):
     return candidates[:MAX_NEARBY],len(candidates)>MAX_NEARBY
 
 
-def verify_directed_path(graph,walk,origin,stop,digest):
+def verify_directed_path(graph,walk,origin,stop,digest,*,origin_limit=MAX_SNAP_M,destination_limit=MAX_SNAP_M):
     """Confirm exact directed edges in the current read-only graph, never infer them.
 
     Return None for a bounded verification limit, False for an invalid proof.
@@ -77,8 +77,8 @@ def verify_directed_path(graph,walk,origin,stop,digest):
         with graph._open() as conn:
             meta=dict(conn.execute('SELECT key,value FROM metadata'))
             if not walking._valid_metadata(meta) or meta['sha256']!=digest:return False
-            start=graph._snap(conn,origin['lat'],origin['lon'],MAX_SNAP_M)
-            end=graph._snap(conn,stop['lat'],stop['lon'],MAX_SNAP_M)
+            start=graph._snap(conn,origin['lat'],origin['lon'],origin_limit)
+            end=graph._snap(conn,stop['lat'],stop['lon'],destination_limit)
             path=walk['path']
             if not start or not end or (start[2],start[3])!=(path[0]['lat'],path[0]['lon']) or (end[2],end[3])!=(path[-1]['lat'],path[-1]['lon']):return False
             frontier={start[1]};queries=0
@@ -108,6 +108,68 @@ def verify_directed_path(graph,walk,origin,stop,digest):
             return end[1] in frontier
     except (AttributeError,OSError,sqlite3.Error,ValueError,TypeError,OverflowError,KeyError):
         return False
+
+
+def snap_id(graph, point, limit):
+    """Screen out impossible walks before spending a route check. Never a path proof."""
+    with graph._open() as conn:
+        snap = graph._snap(conn, point["lat"], point["lon"], limit)
+    return snap[1] if snap else None
+
+
+def verified_walk(graph, start, end, digest, *, maximum=MAX_DISTANCE_M,
+                  origin_limit=MAX_SNAP_M, destination_limit=MAX_SNAP_M):
+    """Return a directed path and whether the independent proof hit its work cap."""
+    limits = dict(origin_limit=origin_limit, destination_limit=destination_limit)
+    raw = graph.route(start, end, max_distance_m=maximum, max_snap_m=max(limits.values()))
+    walk = validate_path(raw, start, end, digest, maximum=maximum, **limits)
+    if walk is None:
+        return None, False
+    proof = verify_directed_path(graph, walk, start, end, digest, **limits)
+    if proof is not True:
+        return None, proof is None
+    # The graph times unrounded edge lengths. Rounding metres before timing
+    # can add a second and incorrectly rule out a tight scheduled boarding.
+    walk["mapped_walk_seconds"] = min(walk["mapped_walk_seconds"], raw["estimated_seconds"])
+    walk["assumed_gap_seconds"] = raw["estimated_seconds"] - walk["mapped_walk_seconds"]
+    return walk, False
+
+
+def discover(conn, graph, point, limit):
+    """Return indexed board choices even when none has a proven pedestrian path."""
+    rows = map_geometry.nearby_stops(conn, **point, limit=limit, radius_m=MAX_DISTANCE_M)
+    result = {"status": "ok", "mode": "bus", **point, "radius_m": MAX_DISTANCE_M,
+              "candidates": rows, "walking_status": "no_stops", "search_truncated": False}
+    if not rows:
+        return result
+    digest = _digest(graph) if graph is not None else None
+    result["walking_status"] = "unavailable"
+    if not digest:
+        return result
+    started = monotonic()
+    paths = {}
+    try:
+        start = snap_id(graph, point, walking.MAX_SNAP_M)
+        if start is None:
+            result["walking_status"] = "no_pin_snap"
+            return result
+        for row in rows:
+            if monotonic() - started >= MAX_SECONDS:
+                result["search_truncated"] = True
+                break
+            walk, truncated = verified_walk(graph, point, row, digest, origin_limit=walking.MAX_SNAP_M)
+            result["search_truncated"] |= truncated
+            if walk:
+                paths[row["stop_id"]] = walk
+    except (OSError, sqlite3.Error, ValueError, RuntimeError, OverflowError):
+        return result
+    if _digest(graph) != digest:
+        return result
+    for row in rows:
+        if row["stop_id"] in paths:
+            row["walk"] = paths[row["stop_id"]]
+    result["walking_status"] = "ok" if paths else "no_supported_paths"
+    return result
 
 
 def find(conn,graph,point,*,limit=5):

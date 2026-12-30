@@ -4,8 +4,7 @@ Uses local fictional schedules, graph and feed. No real GPS or external calls.
 from pathlib import Path
 import argparse
 from ui_fixture import server_context
-from verify_browser import select_journey_type, start_page,wait_action,no_overflow,navbar_visible,toolbar_visible,map_credit_visible
-from verify_v11_browser import select_coordinate
+from verify_browser import select_pin, select_journey_type, start_page,wait_action,no_overflow,navbar_visible,toolbar_visible,map_credit_visible
 from test_v12_point_qa import service_fixture
 from transitsense import evidence
 
@@ -15,9 +14,7 @@ def run(browser,out,size):
         ctx,page,traffic,attempted,errors=start_page(browser,url,size)
         try:
             select_journey_type(page, 'multimodal')
-            select_coordinate(page,'origin',f.origin);select_coordinate(page,'destination',f.destination)
-            if page.locator('.location-options:not(#stop-board-panel)').get_attribute('open') is not None:
-                page.locator('.location-options:not(#stop-board-panel) summary').click()
+            select_pin(page,'origin',f.origin);select_pin(page,'destination',f.destination)
             initial=wait_action(page,'#check-button','multimodal')
             assert initial['status']=='ok' and len(initial['journeys'])==3,initial
             assert not svc.memory_db.exists() and not calls

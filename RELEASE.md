@@ -1,3 +1,34 @@
+# TransitSense Hyderabad 1.0.2 · source release notes
+
+This update builds on v1.0.1 (`6ce187c`). The [source inventory](TREE.txt) remains at 289 files. The licence, bundled map assets, dependencies and saved data formats are unchanged. Transit indexes, private settings, credentials and browser captures stay outside the release.
+
+## Journey planning changes
+
+- Choose a place, an exact indexed stop or a map pin. Manual latitude and longitude entry has been removed from Advanced.
+- **Find stop near a map point** lists up to ten indexed bus stops with stop times within 1.8 km. Each result shows straight-line distance and opens that stop’s scheduled departures. A missing or disconnected walking graph leaves geographic matches available.
+- Automatic checks directed walking paths to boarding stops and from exit stops. An unfiltered search with a pin or place can also compare a direct mapped walk up to 5 km. The planner ranks supported options by estimated arrival, including waits, walking and applicable allowances. It respects the requested arrival deadline.
+- Green dashes show mapped walking paths. A blue line follows the matched bus shape when available. The summary shows distances supported by the geometry, estimated leg durations and total time. Unverified gaps between endpoints and mapped paths are left undrawn. Journey timing includes an allowance for them.
+- New map picks clear old place-search errors and bring nearby results into view on mobile. A still-current schedule reply can complete while the tab is in the background. When a route cannot be confirmed, the planner explains the limit and offers a recovery action.
+
+## Real-index validation
+
+Desktop and touch-enabled mobile browser checks used existing local bus schedules, route shapes and a walking graph in read-only mode. **Metro was unavailable.** Bus and walking checks ran without it. No live provider, Gemini or location request was made.
+
+The checks covered pin-to-pin trips with walks at both ends of a scheduled bus ride, a pin and an exact stop in either order, exact stop-to-stop trips, direct walking and selecting a nearby stop for departures. A stop remained discoverable by geographic distance even when the pin had no eligible walking node.
+
+These checks were **bounded and schedule-based**. The planner limits candidate stops, path checks, scheduled connections and search time. A partial search may miss a faster option. Results establish neither universal coverage nor actual boarding, street access or arrival times. The mobile checks used emulated viewports.
+
+## Regression and source checks
+
+- **1,139 Windows tests passed** with Python 3.14, up from 1,122 in v1.0.1. New regressions cover pin and stop identity, both walking legs, disconnected paths, missing indexes, schedule timing, nearby results and removal of coordinate entry.
+- The synthetic [browser matrix](scripts/verify_101_browser.py) passed all 24 combinations of Chrome and Edge, six viewport widths and two themes. Separate fixture checks covered touch selection, stale results and background replies.
+- The 22 synthetic evaluators produced byte-identical paired results over 44 runs, with 311 fixture rows per pass. These counts are separate from the unittest total.
+- The strict source audit checked the 289 inventory files, screened 281 text files, compiled 261 Python files and verified eight pinned assets. Static screening cannot rule out every possible secret.
+
+See [verification commands](README.md#verify-a-clean-source-copy) and [routing limits](ARCHITECTURE.md). The following reviews record the behavior and validation of earlier versions.
+
+---
+
 # TransitSense Hyderabad 1.0.1 · local review only
 
 Based on `6ff150f` (v1.0.0). No release, tag change, migration or deployment. The new inventory has **289 files**: the prior 287 plus [the browser matrix and synthetic demos](scripts/verify_101_browser.py) and [routing regressions](tests/test_recommend.py). The MIT licence and eight pinned map/vendor files are unchanged. No private feeds, interchange list, saved journeys or keys are included.

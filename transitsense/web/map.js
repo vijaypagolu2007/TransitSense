@@ -948,6 +948,12 @@
     fitOverview();
     renderAttribution();renderGrid();
     state.root.addEventListener("keydown",keyHandler);
+    // A pin is picked on pointerup, which brings the search panel back under
+    // the finger. Suppress the touch-generated mouse click on that new target.
+    // Keep this local to the fallback grid while a pick is active.
+    state.grid.addEventListener("touchstart",e=>{
+      if(e.cancelable&&state.root?.getAttribute("data-picking")==="true")e.preventDefault();
+    },{passive:false});
     state.grid.addEventListener("pointerdown",e=>{
       if(e.button!==undefined&&e.button!==0||e.isPrimary===false)return;
       state.drag={id:e.pointerId,x:e.clientX,y:e.clientY,originalX:e.clientX,originalY:e.clientY,

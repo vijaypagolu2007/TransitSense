@@ -171,7 +171,12 @@ const context={document,URL,Intl,Date,Event:Evt,CustomEvent:Evt,console,AbortCon
       pending++;
       try{return await fetch(p.origin+path,init);}finally{pending--;}
     }
-    if((!p.mode.startsWith('board-')||path!=='/api/stop-board')&&(p.mode!=='access-screening'||path!=='/api/access-points')&&(!p.mode.startsWith('stress-')||!['/api/point-catalog','/api/auto-point-bus','/api/auto-bus-walk-transfer','/api/auto-bus-decision','/api/check-auto-commute'].includes(path)))assert.match(path,/^\/api\/(state|search|places|save|forget|check|ask|replay|plan|nearby|map-snapshot|list-auto-commutes)$/);
+    const fixtureAction=(p.mode==='indexed'&&path==='/api/point-catalog')||
+      (p.mode.startsWith('board-')&&path==='/api/stop-board')||
+      (p.mode==='access-screening'&&path==='/api/access-points')||
+      (p.mode.startsWith('stress-')&&['/api/point-catalog','/api/auto-point-bus','/api/auto-bus-walk-transfer',
+        '/api/auto-bus-decision','/api/check-auto-commute'].includes(path));
+    if(!fixtureAction)assert.match(path,/^\/api\/(state|search|places|save|forget|check|ask|replay|plan|nearby|map-snapshot|list-auto-commutes)$/);
     assert.equal(init.headers['X-TransitSense-Token'],token);
     assert.equal(init.credentials,'same-origin');assert.equal(init.cache,'no-store');
     const body=init.body?JSON.parse(init.body):undefined;
@@ -377,6 +382,32 @@ async function main(){
     assert.ok($('auto-agent-run').disabled&&!$('auto-agent-live').checked&&!$('auto-agent-model').checked);
     pass('all six controlled replay cases without real provider, model or memory request');
   }else{
+    // Hold a real nearby response, leave the page, then release it. Neither
+    // outdated place errors nor a previous point's choices may reappear.
+    change('commute-mode','recommend');
+    input('origin-query','NoSuchLocalPoint');await action('search-origin','point-catalog');
+    has('search-results',/No matching local point/);
+    const beforePick=context.fetch;let releasePick;
+    context.fetch=async(path,init)=>{
+      const response=await beforePick(path,init);
+      if(path==='/api/nearby')return new Promise(resolve=>{releasePick=()=>resolve(response);});
+      return response;
+    };
+    try{
+      $('stop-board-panel').open=true;click('stop-board-pin');
+      $('map').dispatchEvent(new Evt('keydown',{key:'Enter'}));
+      for(let i=0;i<100&&!releasePick;i++)await delay(20);
+      assert.ok(releasePick,'Nearby response not held');
+      assert.equal(apiCalls('nearby').at(-1).body.include_walk,true);
+      assert.ok($('search-results').hidden);assert.equal(texts('search-results'),'');
+      document.hidden=true;document.dispatchEvent(new Evt('visibilitychange'));
+      document.hidden=false;document.dispatchEvent(new Evt('visibilitychange'));
+      releasePick();await idle();
+      has('stop-board-results',/Pick a map point again/);
+      assert.equal($('stop-board-results').querySelectorAll('button').length,0);
+      assert.equal(apiCalls('stop-board').length,0);
+    }finally{context.fetch=beforePick;}
+    pass('nearby map pin clears place errors, late responses cannot restore stale choices');
     change('commute-mode','bus');
     input('origin-query','Market');await action('search-origin','search');
     has('search-results',/market-a/i);has('search-results',/market-b/i);
@@ -407,14 +438,17 @@ async function main(){
     assert.equal(compareCalls[0].path,'/api/plan');assert.equal(compareCalls[0].body.mode,'metro');assert.equal(compareCalls[0].body.live,false);
     assert.ok($('compare-output').querySelectorAll('button').some(b=>/View alternative on map/i.test(b.textContent)));
     pass('explicit independent metro comparison, straight-line nearest stop caveat');
-    // Exact coordinate nearest-stop choice (no geocoder or walking-route claim).
-    set('pin-lat','17.4201');set('pin-lon','78.5201');
-    await action('coords-origin','nearby');
+    // Pick the map center by keyboard and then choose an exact stop.
+    $('origin-query').dispatchEvent(new Evt('focus'));
+    click('pick-point');
+    $('map').dispatchEvent(new Evt('keydown',{key:'Enter'}));
+    await idle();
     const near=apiCalls('nearby').at(-1).body;assert.equal(near.mode,'bus');
-    assert.equal(near.lat,17.4201);assert.equal(near.lon,78.5201);
+    assert.ok(Number.isFinite(near.lat)&&Number.isFinite(near.lon));
+    has('search-results',/straight-line/i);
     findChoice(/Beta/i);await idle();
     assert.equal(apiCalls('save').length,0);
-    pass('coordinate pin produces explicit nearest indexed stop selection');
+    pass('keyboard map pin produces explicit nearest indexed stop selection');
     await action('plan-form','plan',{form:true});
     await action('live-opt-in','map-snapshot');
     assert.equal(apiCalls('map-snapshot').at(-1).body.live,true);

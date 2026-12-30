@@ -52,8 +52,7 @@ class WebUIContractTests(unittest.TestCase):
             "search-origin": "button", "search-destination": "button",
             "pick-point": "button", "cancel-pick": "button", "advanced": "details",
             "chat-dialog": "dialog", "chat-open": "button", "chat-close": "button",
-            "coords-origin": "button", "coords-destination": "button",
-            "pin-lat": "input", "pin-lon": "input", "depart-at": "input",
+            "stop-board-pin": "button", "depart-at": "input",
             "arrive-by": "input", "max-transfers": "select",
             "check-button": "button", "street-online": "input", "retry-street-map":"button",
             "search-kind":"select",
@@ -87,6 +86,14 @@ class WebUIContractTests(unittest.TestCase):
                     "marker-list", "marker-list-details", "marker-list-count", "decision-change"):
             self.doc.named(key)
 
+    def test_no_manual_coordinate_entry_even_under_advanced(self):
+        for removed in ("pin-lat", "pin-lon", "coords-origin", "coords-destination",
+                        "coordinates-note", "coordinate-fields", "Enter map coordinates instead"):
+            self.assertNotIn(removed, self.html + self.css + self.js)
+        self.assertNotRegex(self.html, r"(?i)\b(latitude|longitude)\b")
+        self.assertIn('id="pick-point"', self.html)
+        self.assertIn('id="stop-board-pin"', self.html)
+
     def test_labels_accessible_controls_and_navigation_targets(self):
         ids = {attrs["id"] for _, attrs in self.doc.elements if "id" in attrs}
         for tag, attrs in self.doc.elements:
@@ -99,7 +106,7 @@ class WebUIContractTests(unittest.TestCase):
         for key in ("commute-select", "commute-name", "commute-mode", "origin-query",
                     "destination-query", "default-depart", "arrive-by", "max-transfers",
                     "depart-at", "ask-question", "scenario", "agent-commute",
-                    "agent-depart-at", "pin-lat", "pin-lon", "theme-select", "street-online", "search-kind"):
+                    "agent-depart-at", "theme-select", "street-online", "search-kind"):
             self.assertIn(key, labels)
         for key in ("zoom-in", "zoom-out", "map-reset", "expand-sheet", "toggle-search"):
             self.assertTrue(self.doc.named(key)[1].get("aria-label"), key)

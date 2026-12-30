@@ -239,6 +239,9 @@ class WalkingGraph:
         if not self.path.is_file():raise OSError("Walking sidecar unavailable")
         conn=sqlite3.connect(self.path.resolve().as_uri()+"?mode=ro",uri=True)
         conn.execute("PRAGMA query_only=ON")
+        # A path search reads many adjacency lists. Hold one read snapshot
+        # until closing instead of reacquiring SQLite's lock for every node.
+        conn.execute("BEGIN")
         return closing(conn)
 
     @staticmethod

@@ -74,9 +74,8 @@ svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke
 summary{cursor:pointer;display:list-item;min-height:44px;padding:12px 0;font-size:.81rem;font-weight:680;color:var(--muted)}
 summary>span{display:inline-block;padding-left:5px;font-weight:500}
 .trip-options{border-top:1px solid var(--line)}
-.option-grid label,.coordinate-fields label{font-size:.75rem;font-weight:650;margin:0}
+.option-grid label{font-size:.75rem;font-weight:650;margin:0}
 .option-grid{display:grid;grid-template-columns:1fr;gap:8px;padding-bottom:5px}
-.coordinate-fields{display:grid;grid-template-columns:1fr 1fr;gap:7px}
 input:not(.route-field input),select{border:1px solid var(--line);background:var(--panel-soft);border-radius:10px;padding:7px 10px;max-width:100%;width:100%}
 input[type=checkbox]{width:20px!important;min-height:20px;accent-color:#075ce6}
 label input,label select{display:block}
@@ -301,7 +300,7 @@ label input,label select{display:block}
 .check-button span{position:absolute;right:14px;margin:0}
 summary{font-size:.82rem;line-height:1.3;color:var(--muted);padding:11px 0}
 .location-options>summary{font-size:.78rem}
-.option-grid label,.coordinate-fields label{font-size:.83rem}
+.option-grid label{font-size:.83rem}
 .floating-toolbar{gap:10px;max-width:calc(100% - 410px)}
 .map-control{border-radius:15px;gap:7px;padding:0 14px;font-size:.84rem;font-weight:620;min-height:46px;box-shadow:0 3px 12px #1c283420}
 .control-state{font-size:.73rem;font-weight:550}
@@ -414,6 +413,12 @@ summary{font-size:.82rem;line-height:1.3;color:var(--muted);padding:11px 0}
 }
 
 .map-legend i.legend-line{background:#1664d9;color:#1664d9}
+.map-legend i.legend-walk{height:0;background:transparent;border-top:3px dashed #087e64;border-radius:0}
+#map[data-walk-legs="0"][data-route-points="0"][data-live-markers="0"] ~ .map-legend,
+#map[data-walk-legs="0"] ~ .map-legend .walk-key,
+#map[data-route-shape-legs="0"] ~ .map-legend .shape-key,
+#map[data-route-points="0"] ~ .map-legend .stop-key,
+#map[data-live-markers="0"] ~ .map-legend .live-key{display:none}
 
 /* Preferences are app settings, not a primary destination. */
 .heading-actions{display:flex;align-items:center;gap:3px;flex:0 0 auto}
@@ -555,7 +560,7 @@ summary{font-size:.82rem;line-height:1.3;color:var(--muted);padding:11px 0}
 .advisor-slots{list-style:none;margin:8px 0;padding:0}.advisor-slot{margin:6px 0;padding:9px;overflow-wrap:anywhere}.advisor-slot p{margin:5px 0}.advisor-slot .chip{margin:5px 5px 0 0}.advisor-panel #advisor-compare{margin-top:8px}.advisor-panel #advisor-use-time{margin-top:6px}
 
 .map-workspace:has(#map[data-board-walk-active="true"]) .journey-sheet{display:none!important}
-#stop-board-walk-note:empty{display:none}#stop-board-walk-note{padding:8px 0;color:var(--text);font-size:.85rem}#stop-board-walk-note p{margin:3px 0}.board-walk-choice span{white-space:normal;overflow-wrap:anywhere}.board-distance-fallback{min-height:44px;width:100%;margin:6px 0}
+#stop-board-walk-note:empty{display:none}#stop-board-walk-note{padding:8px 0;color:var(--text);font-size:.85rem}#stop-board-walk-note p{margin:3px 0}#stop-board-results .stop-choice{white-space:normal;overflow-wrap:anywhere}
 
 #stop-board-results .stop-choice{display:flex;width:100%;flex-direction:column;align-items:flex-start;text-align:left;gap:4px;min-height:44px;padding:8px;border-radius:8px}
 #stop-board-results .stop-choice+.stop-choice{border-top:1px solid var(--line)}
@@ -971,7 +976,6 @@ summary{font-size:.82rem;line-height:1.3;color:var(--muted);padding:11px 0}
 #advanced .mode-row{display:flex;align-items:stretch;flex-direction:column;gap:6px;font-size:.9rem}
 #advanced .mode-row select{width:100%!important;max-width:100%;min-height:44px;text-overflow:ellipsis}
 #advanced label{font-size:.88rem}
-#advanced .coordinate-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
 #advanced input,#advanced label,.option-grid>*{min-width:0}
 #journey-sheet .sheet-summary #journey-caption{max-height:none;overflow:visible}
 #journey-sheet #journey-summary p,#journey-sheet #journey-caption{font-size:.9rem;line-height:1.4}
@@ -1037,7 +1041,6 @@ summary{font-size:.82rem;line-height:1.3;color:var(--muted);padding:11px 0}
   #chat-dialog{padding-inline:10px}
   #chat-dialog .surface{padding:12px}
   #chat-dialog .assistant-profile-row{grid-template-columns:minmax(0,1fr)}
-  #advanced .coordinate-fields{grid-template-columns:minmax(0,1fr)}
 }
 @media(max-height:540px){
   .map-workspace #search-panel:not([data-collapsed="true"]){max-height:calc(100% - var(--map-credit-clearance,32px) - 60px)}

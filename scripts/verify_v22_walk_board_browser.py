@@ -1,22 +1,9 @@
 """Actual Chromium map-pin to bus-stop walking path; fictional local indexed data."""
 from pathlib import Path
-import argparse,math
+import argparse
 from ui_fixture import server_context
-from verify_browser import start_page,wait_action,no_overflow,navbar_visible,map_credit_visible,touch_targets
+from verify_browser import click_pin, start_page,wait_action,no_overflow,navbar_visible,map_credit_visible,touch_targets
 from test_v22_integration import board_walk_fixture,ORIGIN,NO_PATH
-
-def click_pin(page,p):
-    """Simulate pointer using the actual initial SVG projection (not an API shim)."""
-    # The overview camera fits the available viewport. Interpolate within
-    # the projected snapshot bounds instead of assuming a fixed zoom.
-    def northing(lat):
-        return math.asinh(math.tan(math.radians(lat)))
-    bounds = page.locator(".ts-map-coverage").bounding_box()
-    x = (p["lon"] - 78.2) / (78.7 - 78.2)
-    y = (northing(17.7) - northing(p["lat"])) / (northing(17.7) - northing(17.2))
-    target = (bounds["x"] + x * bounds["width"], bounds["y"] + y * bounds["height"])
-    assert page.evaluate("(p)=>!!document.elementFromPoint(p[0],p[1])?.closest('#map')",target),target
-    page.mouse.click(*target)
 
 def open_board(page):
     panel=page.locator('#stop-board-panel')
@@ -39,24 +26,39 @@ def assert_path(page,count):
 def run(browser,out,size):
     stem=f'{size[0]}x{size[1]}'
     with board_walk_fixture() as (svc,f,calls),server_context(svc) as url:
-        ctx,page,traffic,attempted,errors=start_page(browser,url,size)
+        ctx,page,traffic,attempted,errors=start_page(browser,url,size,has_touch=size[0]<=375)
         posted=[]
         page.on('request',lambda r:posted.append((r.url.split('/api/')[-1],r.post_data_json)) if r.method=='POST' and '/api/' in r.url else None)
         try:
+            page.locator('#origin-query').fill('NoSuchLocalPoint')
+            wait_action(page, '#search-origin', 'point-catalog')
+            page.locator('#search-results').get_by_text('No matching local point.',exact=False).wait_for()
             prepare_pick(page)
-            with page.expect_response(lambda r:r.url.endswith('/api/nearby-walk')) as response:click_pin(page,ORIGIN)
+            # A synthetic mouse click after a tap must not hit the panel
+            # that is restored by the map's pointerup handler.
+            page.evaluate("""() => {
+                window.panelClicks = 0;
+                document.querySelector('#search-panel').addEventListener('click', () => window.panelClicks++);
+            }""")
+            with page.expect_response(lambda r:r.url.endswith('/api/nearby')) as response:click_pin(page,ORIGIN)
             r=response.value.json();assert r['status']=='ok',r
-            assert set(posted[-1][1])=={'lat','lon','limit'} and posted[-1][1]['limit']==5
-            assert not any(a=='nearby' for a,_ in posted)
+            assert posted[-1] == ('nearby', dict(mode='bus', lat=r['lat'], lon=r['lon'], limit=10, include_walk=True))
+            assert r['walking_status']=='ok' and page.locator('#search-results').is_hidden()
             stop=r['candidates'][0];walk=stop['walk']
             assert stop['stop_id']=='B0'
             assert walk['origin_snap_m']>0 and walk['destination_snap_m']>0
-            assert walk['path'][0]!=r['origin']
+            assert walk['path'][0]!={'lat':r['lat'],'lon':r['lon']}
             assert not any(a=='stop-board' for a,_ in posted)
             assert page.locator('#map').get_attribute('data-board-walk-active')=='false'
-            choice=page.locator('.board-walk-choice').first;choice.scroll_into_view_if_needed()
+            choice=page.locator('.board-walk-choice').first
+            choice.wait_for()
+            assert page.evaluate("window.panelClicks") == 0, (stem, 'Map tap also clicked the search panel')
+            assert choice.evaluate('''button => {
+                const b=button.getBoundingClientRect();
+                return button.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));
+            }'''), (stem, 'First nearby result is off screen')
             text=choice.inner_text()
-            for term in ('mapped walk','estimated','Pin gap','stop gap','unverified'):
+            for term in ('straight line','mapped walk','estimated','Pin gap','stop gap','unverified','View departures'):
                 assert term in text,text
             no_overflow(page,stem);navbar_visible(page,stem)
             page.screenshot(path=str(out/(stem+'-walking-candidate.png')))
@@ -95,7 +97,7 @@ def run(browser,out,size):
             page.locator('#stop-board-query').fill('B1')
             assert page.locator('#map').get_attribute('data-board-walk-active')=='false'
             assert not calls and not svc.memory_db.exists() and not attempted and not errors,(calls,attempted,errors)
-            print('PASS',stem,'actual graph-only path and exact stop board; separate gaps, vertex count, no automatic fallback/provider/model/memory; clear and re-open scope',flush=True)
+            print('PASS',stem,'actual graph-only path and exact stop board; separate gaps, vertex count, no provider/model/memory; clear and re-open scope',flush=True)
         except Exception:
             page.screenshot(path=str(out/(stem+'-failure.png')));raise
         finally:ctx.close()
@@ -105,21 +107,17 @@ def fallback(browser,out):
         ctx,page,traffic,attempted,errors=start_page(browser,url,(375,812))
         try:
             prepare_pick(page)
-            with page.expect_response(lambda r:r.url.endswith('/api/nearby-walk')) as response:click_pin(page,NO_PATH)
-            r=response.value.json();assert r['status']=='no_supported_paths',r
-            assert not any(p=='/api/nearby' for _,p in traffic)
-            assert page.locator('.board-distance-fallback').count()==1
-            page.locator('.board-distance-fallback').scroll_into_view_if_needed()
-            page.screenshot(path=str(out/'375x812-no-supported-path.png'))
-            with page.expect_response(lambda r:r.url.endswith('/api/nearby')) as reply:page.locator('.board-distance-fallback').click()
-            q=reply.value.json();assert q['status']=='ok' and q['candidates'],q
+            with page.expect_response(lambda r:r.url.endswith('/api/nearby')) as response:click_pin(page,NO_PATH)
+            r=response.value.json()
+            assert r['walking_status']=='no_pin_snap' and r['candidates'], r
+            page.locator('#stop-board-results .stop-choice').first.wait_for()
             text=page.locator('#stop-board-results').inner_text()
-            assert 'Map distance only' in text and 'Walking route, timing, access and service unverified' in text
+            assert 'straight line' in text and 'walking access unverified' in text and '60 m' in text
             assert page.locator('.board-walk-choice').count()==0
             assert page.locator('#map').get_attribute('data-walk-legs')=='0'
-            page.screenshot(path=str(out/'375x812-explicit-distance-only.png'))
+            page.screenshot(path=str(out/'375x812-distance-only.png'))
             assert not calls and not svc.memory_db.exists() and not attempted and not errors
-            print('PASS explicit no-path fallback only, no walking line',flush=True)
+            print('PASS no-path geographic matches, no walking line',flush=True)
         finally:ctx.close()
 
 def missing_graph(browser,out):
@@ -127,13 +125,16 @@ def missing_graph(browser,out):
         ctx,page,traffic,attempted,errors=start_page(browser,url,(375,812))
         try:
             prepare_pick(page);click_pin(page,ORIGIN)
-            page.locator('.board-distance-fallback').wait_for()
-            assert 'Mapped walking data unavailable' in page.locator('#stop-board-results').inner_text()
-            assert not any(p in ('/api/nearby','/api/nearby-walk') for _,p in traffic)
+            page.locator('#stop-board-results .stop-choice').first.wait_for()
+            assert 'Walking index unavailable' in page.locator('#stop-board-results').inner_text()
+            assert not page.locator('.board-walk-choice').count()
+            result=wait_action(page,'#stop-board-results .stop-choice >> nth=0','stop-board')
+            assert result['live_status']=='not_evaluated' and page.locator('#stop-board-walk').is_hidden()
+            assert traffic.count(('POST','/api/nearby'))==1
             assert page.locator('#map').get_attribute('data-walk-legs')=='0'
             page.screenshot(path=str(out/'375x812-missing-graph.png'))
             assert not calls and not svc.memory_db.exists() and not attempted and not errors
-            print('PASS missing graph no automatic fallback',flush=True)
+            print('PASS missing graph keeps selectable stops',flush=True)
         finally:ctx.close()
 
 def invalid_path(browser,out):
@@ -142,15 +143,18 @@ def invalid_path(browser,out):
         try:
             def corrupt(route):
                 response=route.fetch();data=response.json()
-                for item in data.get('candidates',[]):item['walk']['path']=item['walk']['path'][:1];item['walk']['mapped_distance_m']=0
+                for item in data.get('candidates',[]):
+                    if 'walk' in item:
+                        item['walk']['path']=item['walk']['path'][:1]
+                        item['walk']['mapped_distance_m']=0
                 route.fulfill(response=response,json=data)
-            page.route('**/api/nearby-walk',corrupt,times=1)
+            page.route('**/api/nearby',corrupt,times=1)
             prepare_pick(page)
-            with page.expect_response(lambda r:r.url.endswith('/api/nearby-walk')):click_pin(page,ORIGIN)
-            page.locator('.board-distance-fallback').wait_for()
+            with page.expect_response(lambda r:r.url.endswith('/api/nearby')):click_pin(page,ORIGIN)
+            page.locator('#stop-board-results .stop-choice').first.wait_for()
             assert page.locator('.board-walk-choice').count()==0
             assert page.locator('#map').get_attribute('data-walk-legs')=='0'
-            assert not any(p=='/api/nearby' for _,p in traffic)
+            assert traffic.count(('POST','/api/nearby'))==1
             assert not calls and not svc.memory_db.exists() and not attempted and not errors
             print('PASS invalid zero-length response rejected, no walking line',flush=True)
         finally:ctx.close()

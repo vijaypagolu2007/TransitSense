@@ -12,7 +12,7 @@ const autoWatch={generation:0,active:false,pending:0,id:null,scope:null,timer:nu
 const watch={generation:0,active:false,pending:0,id:null,timer:null,expiry:null,scope:null,selection:null};
 const trustedStatuses = new Set(["route_observed", "provider_matched_trip", "board_prediction_available", "leg_prediction_available"]);
 const MAP = window.TransitMap;
-const requestControls=['commute-mode','search-kind','origin-query','destination-query','search-origin','search-destination','pick-point','coords-origin','coords-destination','pin-lat','pin-lon','swap-stops','depart-at','arrive-by','max-transfers','check-button','refresh-state','save-trip-shortcut','save-button','commute-name','default-depart','save-arrive-by','commute-select','open-commute','forget-button','agent-commute','agent-depart-at','agent-live','ask-question','ask-button','scenario','replay-button','remember-button','compare-mode','refresh-evidence','stop-board-query','stop-board-search','stop-board-center','stop-board-refresh','stop-board-live','stop-board-pin','stop-board-walk','point-network','access-origin','access-destination','bus-transfer-opt-in','advisor-depart-at','advisor-compare','transfer-from-query','transfer-to-query','transfer-from-search','transfer-to-search','walk-transfer-check','walk-transfer-auto','walk-transfer-live','walk-transfer-save','auto-profile-refresh','auto-profile-select','auto-profile-depart','auto-profile-check','auto-profile-live','auto-profile-remember','auto-profile-history','auto-profile-forget','auto-save-name','auto-save-depart','auto-save-deadline','auto-save-button'];
+const requestControls=['commute-mode','search-kind','origin-query','destination-query','search-origin','search-destination','pick-point','swap-stops','depart-at','arrive-by','max-transfers','check-button','refresh-state','save-trip-shortcut','save-button','commute-name','default-depart','save-arrive-by','commute-select','open-commute','forget-button','agent-commute','agent-depart-at','agent-live','ask-question','ask-button','scenario','replay-button','remember-button','compare-mode','refresh-evidence','stop-board-query','stop-board-search','stop-board-center','stop-board-refresh','stop-board-live','stop-board-pin','stop-board-walk','point-network','access-origin','access-destination','bus-transfer-opt-in','advisor-depart-at','advisor-compare','transfer-from-query','transfer-to-query','transfer-from-search','transfer-to-search','walk-transfer-check','walk-transfer-auto','walk-transfer-live','walk-transfer-save','auto-profile-refresh','auto-profile-select','auto-profile-depart','auto-profile-check','auto-profile-live','auto-profile-remember','auto-profile-history','auto-profile-forget','auto-save-name','auto-save-depart','auto-save-deadline','auto-save-button'];
 function txt(value, fallback = "Not available") {
   return typeof value === "string" && value.length ? value :
     typeof value === "number" && Number.isFinite(value) ? String(value) :
@@ -463,7 +463,7 @@ function updateControls(){
   if(!app.busy){
     const mixed=isMultimodal(),hasIndex=selectedPlanAvailable(),chosen=mixed?distinctPoints():distinctStops(),agent=selectedSaved("agent-commute");
     for(const id of ["search-origin","search-destination"])$(id).disabled=!hasIndex&&!["places","catalog"].includes(searchKind());
-    for(const id of ["pick-point","coords-origin","coords-destination"])$(id).disabled=!hasIndex&&!mixed;
+    $("pick-point").disabled=!hasIndex&&!mixed;
     $("check-button").disabled=!hasIndex||!chosen||!validDeparture();
     $("refresh-evidence").disabled=!app.lastCheck||!hasIndex||!chosen||!validDeparture()||(mixed?!samePointInputs():!app.live);
     $("save-trip-shortcut").disabled=isAutoPoint()||!chosen;
@@ -493,7 +493,6 @@ function updateControls(){
   $("refresh-evidence").textContent=isMultimodal()?"Recheck saved trip":"Refresh commute evidence";
   $("remember-button").hidden=isMultimodal()&&!samePointInputs();
   $("remember-button").textContent=isMultimodal()?"Recheck & remember this decision":"Recheck and remember observation";
-  $("coordinates-note").textContent=isMultimodal()?"Use the exact point as From or To. No address or accessible walking guarantee.":"Choose nearest indexed stops from a pin. No geocoding or walking-route claim.";
   syncJourneySheetVisibility();$("view-evidence").hidden=!app.lastCheck;$("expand-sheet").hidden=!app.lastCheck;
   $("save-trip-shortcut").hidden=isAutoPoint()||(isMultimodal()?!distinctPoints():!distinctStops());
   $("index-indicator").textContent=isMultimodal()?(selectedPlanAvailable()?(isAutoPoint()?"Automatic bus + walk · schedule only":busOnlyPoint()?"Bus + Walk only · mapped paths":"Timetables + mapped walks"):app.state?.walking_available===true?(busOnlyPoint()?"Bus index missing":"Bus or metro index missing"):"Walking index missing"):available(selectedMode())?"Indexed timetable":"No local schedule index";
@@ -1405,10 +1404,17 @@ function clearBoardPath(drop=true){
   if(drop){boardWalkData=null;clear("stop-board-walk-note");}
   $("stop-board-walk").hidden=!boardWalkData;updateControls();
 }
-function clearBoardWalkScope(){clearBoardLive();boardGeneration++;boardSearchOrigin=null;clearBoardPath();if(!boardStop)clear("stop-board-results");}
+function clearBoardWalkScope(){
+  const interrupted=boardSearchOrigin&&document.hidden&&$("stop-board-panel").open;
+  clearBoardLive();boardGeneration++;boardSearchOrigin=null;clearBoardPath();
+  if(!boardStop){
+    const root=clear("stop-board-results");
+    if(interrupted)add(root,"p","The tab was hidden. Pick a map point again to check nearby stops.","small muted");
+  }
+}
 function clearStopBoard(){if(walkTransfer.mapActive)clearWalkTransferResults();boardGeneration++;clearBoardExpiry();boardLive=false;boardStop=null;boardSearchOrigin=null;clearBoardPath();clear("stop-board-results");clear("stop-board-output");$("stop-board-selection").hidden=true;MAP?.setBoardStop?.(null);updateControls();}
 function boardPoint(p){return p&&Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180?{lat:p.lat,lon:p.lon,name:txt(p.name,"Map point")}:null;}
-function boardWalkValid(w){return w?.type==="osm_pedestrian_path"&&Array.isArray(w.path)&&w.path.length>=2&&w.path.length<=4096&&w.path.every(boardPoint)&&w.mapped_distance_m>0&&w.mapped_walk_seconds>0&&["mapped_distance_m","mapped_walk_seconds","origin_snap_m","destination_snap_m"].every(k=>Number.isFinite(w[k])&&w[k]>=0);}
+function boardWalkValid(w){return w?.type==="osm_pedestrian_path"&&Array.isArray(w.path)&&w.path.length>=2&&w.path.length<=4096&&w.path.every(boardPoint)&&w.mapped_distance_m>0&&w.mapped_walk_seconds>0&&w.origin_snap_m<=60&&w.destination_snap_m<=30&&w.mapped_distance_m+w.origin_snap_m+w.destination_snap_m<=1800&&["mapped_distance_m","mapped_walk_seconds","origin_snap_m","destination_snap_m"].every(k=>Number.isFinite(w[k])&&w[k]>=0);}
 function walkBoardText(w){return Math.round(w.mapped_distance_m)+" m mapped walk · "+Math.ceil(w.mapped_walk_seconds/60)+" min estimated";}
 function walkGapText(w){return "Unverified end gaps: "+Math.round(w.origin_snap_m)+" m from pin; "+Math.round(w.destination_snap_m)+" m to bus stop. Gaps excluded from distance and time; entrance/accessibility/service unverified.";}
 function activateBoardWalk(focus=true){
@@ -1418,47 +1424,73 @@ function activateBoardWalk(focus=true){
   boardWalkActive=MAP?.setBoardWalk?.(d.walk,d.origin,coord(boardStop),focus)===true;
   updateControls();
 }
-function selectBoardStop(stop,walk=null,origin=null){
-  clearBoardPath();boardStop=stop;boardSearchOrigin=null;clear("stop-board-results");$("stop-board-name").textContent=txt(stop.name,"Indexed bus stop");$("stop-board-selection").hidden=false;
+async function selectBoardStop(stop,walk=null,origin=null){
+  clearBoardPath();boardStop=stop;boardSearchOrigin=null;$("stop-board-query").value=txt(stop.name,stop.stop_id);clear("stop-board-results");$("stop-board-name").textContent=txt(stop.name,"Indexed bus stop");$("stop-board-selection").hidden=false;
   MAP?.setBoardStop?.(coord(stop));
   if(walk&&origin&&boardWalkValid(walk)){
     boardWalkData={walk,origin};const n=clear("stop-board-walk-note");add(n,"strong",walkBoardText(walk));add(n,"p",walkGapText(walk),"tiny muted");
     activateBoardWalk(true);
   }
-  updateControls();return refreshStopBoard();
+  updateControls();await refreshStopBoard();
+  if(origin&&boardStop===stop&&ownsFocus(runFocus))$("stop-board-selection").scrollIntoView?.({block:"start"});
 }
-function displayBoardChoices(data,nearby=false){const root=clear("stop-board-results"),items=list(data.candidates);if(!items.length){add(root,"p","No indexed bus stop matches.","empty");return;}
-  add(root,"p",nearby?"Map distance only (straight line). Walking route, timing, access and service unverified.":"Choose the exact boarding stop.","small muted");
-  for(const stop of items.slice(0,10)){const b=add(root,"button",null,"stop-choice");b.type="button";add(b,"strong",txt(stop.name,"Indexed bus stop"));add(b,"span","Indexed stop"+(nearby&&Number.isFinite(stop.distance_m)?" · "+Math.round(stop.distance_m)+" m straight line":""));b.addEventListener("click",()=>run("Checking published bus departures…",()=>selectBoardStop(stop),()=>$("stop-board-name")));}
-  focusRunResult(root.querySelector?.("button"));
-}
-function showMapDistanceFallback(root,point,generation){
-  const b=add(root,"button","Show nearby stops by map distance","secondary");b.type="button";b.className+=" board-distance-fallback";
-  b.addEventListener("click",()=>run("Finding stops by straight-line map distance…",async()=>{if(boardGeneration!==generation||boardSearchOrigin!==point)return;const data=await api("nearby",{mode:"bus",lat:point.lat,lon:point.lon,limit:6});if(boardGeneration!==generation||boardSearchOrigin!==point||app.page!=="live"||document.hidden)return;displayBoardChoices(data,true);}));
-}
-function displayBoardWalkChoices(data,point,generation){
-  const root=clear("stop-board-results"),origin=boardPoint(data.origin);
-  const sameOrigin=origin&&origin.lat===point.lat&&origin.lon===point.lon;
-  const status=data.status==="ok"&&!sameOrigin?"unavailable":data.status,partial=data.coverage?.search_truncated===true||status==="partial_no_supported_paths",rows=sameOrigin?list(data.candidates).filter(c=>boardPoint(c)&&typeof c.stop_id==="string"&&boardWalkValid(c.walk)):[];
-  if(status==="ok"&&rows.length){
-    add(root,"p","Mapped walking estimates along indexed pedestrian paths. Endpoint gaps excluded; entrances, accessibility and service not verified.","small muted");
-    for(const stop of rows.slice(0,5)){
-      const b=add(root,"button",null,"stop-choice board-walk-choice");b.type="button";add(b,"strong",txt(stop.name,"Indexed bus stop"));add(b,"span",walkBoardText(stop.walk));add(b,"span","Pin gap "+Math.round(stop.walk.origin_snap_m)+" m · stop gap "+Math.round(stop.walk.destination_snap_m)+" m (unverified)");
-      b.addEventListener("click",()=>run("Checking published bus departures…",()=>selectBoardStop(stop,stop.walk,origin),()=>$("stop-board-name")));
-    }
-    if(partial){add(root,"p","Partial search; other supported walking paths may exist.","tiny muted");showMapDistanceFallback(root,point,generation);}
-  }else{
-    add(root,"p",status==="unavailable"?"Mapped walking data unavailable.":partial?"No supported mapped walk found in this partial search.":"No supported mapped walk found within the search limit.","empty");
-    add(root,"p","No walking route is inferred. You may check straight-line map distance separately.","small muted");showMapDistanceFallback(root,point,generation);
+function displayBoardChoices(data,origin=null){
+  const root=clear("stop-board-results"),generation=boardGeneration;
+  const items=list(data.candidates).filter(stop=>typeof stop?.stop_id==="string"&&stop.stop_id&&
+    (!origin||(boardPoint(stop)&&Number.isFinite(stop.distance_m)&&stop.distance_m>=0&&stop.distance_m<=data.radius_m)));
+  if(!items.length){
+    const message=origin?(data.walking_status==="no_stops"?
+      "No indexed bus stops with stop times within 1.8 km. Pick another point or search by stop name.":
+      "Nearby stop results could not be verified. Refresh local indexes and pick the point again."):"No indexed bus stop matches.";
+    add(root,"p",message,"empty");return;
   }
+  if(origin){
+    add(root,"p","Choose a stop for departures · straight-line distance from your pin.","small muted");
+    const hasWalk=data.walking_status==="ok"&&items.some(s=>boardWalkValid(s.walk));
+    const note=hasWalk?"Mapped walks exclude the gaps at each end. Access and service are unverified.":
+      data.walking_status==="unavailable"?"Walking index unavailable. Restore it to check mapped access.":
+      data.walking_status==="no_pin_snap"?"No mapped walking node within 60 m of this pin. Try a pin closer to a street.":
+      "No directed walk verified within 1.8 km to these stops. Try another point near a mapped street.";
+    add(root,"p",note,"tiny muted");
+    if(data.search_truncated)add(root,"p","Partial search. Some walking paths could not be checked.","tiny muted");
+  }else add(root,"p","Choose the exact boarding stop.","small muted");
+  for(const stop of items.slice(0,10)){
+    const walk=origin&&data.walking_status==="ok"&&boardWalkValid(stop.walk)?stop.walk:null;
+    const b=add(root,"button",null,"stop-choice"+(walk?" board-walk-choice":""));b.type="button";
+    add(b,"strong",txt(stop.name,"Indexed bus stop"));
+    if(origin)add(b,"span",Math.round(stop.distance_m)+" m straight line · "+(walk?walkBoardText(walk):"walking access unverified"));
+    if(walk)add(b,"span","Pin gap "+walk.origin_snap_m+" m · stop gap "+walk.destination_snap_m+" m (unverified)");
+    add(b,"span","View departures · "+stop.stop_id);
+    b.addEventListener("click",()=>{
+      if(generation!==boardGeneration||origin!==boardSearchOrigin||app.page!=="live")return;
+      run("Checking published bus departures…",()=>selectBoardStop(stop,walk,origin),()=>$("stop-board-name"));
+    });
+  }
+  if(!origin)focusRunResult(root.querySelector?.("button"));
 }
 async function searchStopBoard(){const q=$("stop-board-query").value.trim();if(!q)throw new Error("Enter a bus stop name.");clearStopBoard();const generation=boardGeneration;const data=await api("search",{mode:"bus",query:q});if(boardGeneration!==generation||$("stop-board-query").value.trim()!==q||app.page!=="live"||document.hidden)return;displayBoardChoices(data);}
 async function findBoardNearby(point){
-  setPickSide(null);setSearchCollapsed(false);clearStopBoard();$("stop-board-panel").open=true;
-  const origin=boardPoint(point);if(!origin)return;boardSearchOrigin=origin;const generation=boardGeneration;
-  if(app.state?.walking_available!==true){displayBoardWalkChoices({status:"unavailable"},origin,generation);return;}
-  let data;try{data=await api("nearby-walk",{lat:origin.lat,lon:origin.lon,limit:5});}catch(e){data={status:"unavailable"};}
-  if(boardGeneration!==generation||boardSearchOrigin!==origin||app.page!=="live"||document.hidden)return;displayBoardWalkChoices(data,origin,generation);
+  clearSearch();app.pendingPin=null;setPickSide(null);setSearchCollapsed(false);clearStopBoard();
+  $("stop-board-panel").open=true;$("stop-board-query").value="";
+  const root=$("stop-board-results"),origin=boardPoint(point);
+  if(!origin){add(root,"p","Choose a point inside the Hyderabad map.","empty");return;}
+  boardSearchOrigin=origin;
+  const generation=boardGeneration,epoch=focusEpoch;
+  add(root,"p","Checking indexed bus stops and mapped walks…","small muted");
+  root.scrollIntoView?.({block:"nearest"});
+  let data;
+  try{
+    data=await api("nearby",{mode:"bus",lat:origin.lat,lon:origin.lon,limit:10,include_walk:true});
+    if(data.mode!=="bus"||data.lat!==origin.lat||data.lon!==origin.lon||data.radius_m!==1800)
+      throw new Error("The result did not match the pin. Select your point again.");
+  }catch(e){
+    if(boardGeneration!==generation||boardSearchOrigin!==origin)return;
+    add(clear("stop-board-results"),"p",txt(e.message,"Stop search unavailable. Refresh local indexes and retry."),"empty");
+    return;
+  }
+  if(boardGeneration!==generation||boardSearchOrigin!==origin||app.page!=="live")return;
+  displayBoardChoices(data,origin);
+  if(focusEpoch===epoch)root.scrollIntoView?.({block:"start"});
 }
 const stopBoardSourceLabels={fresh_pair:"Fresh paired feeds matched the schedule version; exact boarding reports may still be unknown.",stale_or_future:"Feed timestamps are stale or future-dated; no current boarding evidence.",malformed:"Feed response was malformed; no current boarding evidence.",version_unmatched:"Feed and indexed timetable versions could not be matched.",unavailable:"Community source unavailable; actual service unknown.",unverified:"Source freshness or scope could not be verified.",not_evaluated:"No eligible live check was completed."};
 function clearBoardExpiry(){if(boardExpiry!==null){clearTimeout(boardExpiry);boardExpiry=null;}}
@@ -1618,7 +1650,7 @@ async function search(side,suggested=false,previousLiteral=null){
   showCandidates(side,r);
 }
 function assignPoint(side,point){
-  if(!point||!Number.isFinite(point.lat)||!Number.isFinite(point.lon)||Math.abs(point.lat)>90||Math.abs(point.lon)>180)throw new Error("Choose a valid latitude and longitude.");
+  if(!point||!Number.isFinite(point.lat)||!Number.isFinite(point.lon)||Math.abs(point.lat)>90||Math.abs(point.lon)>180)throw new Error("Choose a valid point on the map.");
   const metro=recommending()&&point.entry_type==="indexed_metro_stop";
   const indexed=isAutoPoint()&&(metro||point.entry_type==="indexed_bus_stop")&&point.coordinate_basis==="indexed_stop_coordinate";
   const other=app[side==="origin"?"destination":"origin"];
@@ -1666,8 +1698,8 @@ async function findMappedAccess(side,radius=400){
 }
 async function nearby(side,point){
   if(isMultimodal()){assignPoint(side,point);return;}
-  if(!point||!Number.isFinite(point.lat)||!Number.isFinite(point.lon))throw new Error("Choose a valid latitude and longitude.");
-  setSearchCollapsed(false);
+  if(!point||!Number.isFinite(point.lat)||!Number.isFinite(point.lon))throw new Error("Choose a valid point on the map.");
+  clearSearch();setSearchCollapsed(false);
   const r=await api("nearby",{mode:selectedMode(),lat:point.lat,lon:point.lon,limit:6});
   app.pendingPin={side,point:{lat:point.lat,lon:point.lon,name:point.requestedPlace?txt(point.name,"Requested place"):side==="origin"?"Requested origin pin":"Requested destination pin",requestedPlace:point.requestedPlace===true}};
   setPickSide(null);showCandidates(side,r,true);
@@ -1817,11 +1849,13 @@ function updateJourneyChoices(index){
   const select=clear("journey-choice");
   $("journey-choices").hidden=journeys.length<2;
   if(journeys.length<2)return;
+  const includesWalk=journeys.some(j=>j.mode==="walk");
+  $("journey-choice-label").textContent=includesWalk?"Compare options · depart → arrive":"Compare schedules · board → arrive";
   journeys.forEach((j,i)=>{
     const legs=list(j.legs), first=legs[0], last=legs.at(-1);
-    const route=legs.map(l=>recommending()?transitModeLabel(l):l.route_number||transitModeLabel(l)).join(" → ");
+    const route=j.mode==="walk"?"Walk only":legs.map(l=>recommending()?transitModeLabel(l):l.route_number||transitModeLabel(l)).join(" → ");
     const instant=(exact,window)=>window==null?exact:window.length===2&&window[0]===window[1]?window[0]:null;
-    const start=instant(first?.departure,first?.departure_window);
+    const start=includesWalk?j.depart_at:instant(first?.departure,first?.departure_window);
     const end=j.walks?instant(j.arrival,j.arrival_window):instant(last?.arrival,last?.arrival_window);
     const depart=datetimeInput(start), arrive=datetimeInput(displayArrival(end));
     const times=depart&&arrive?depart.slice(11)+"–"+(depart.slice(0,10)===arrive.slice(0,10)?arrive.slice(11):timeLocal(displayArrival(end))):"Time window";
@@ -1944,7 +1978,7 @@ function planResult(result,sent,prior=null){
   if(app.live&&app.liveSnapshot)renderMarkers();
 }
 function multiModeLabel(mode){
-  return mode==="mixed"?"Bus + Metro":mode==="metro"?"Metro + walk":"Bus + walk";
+  return mode==="walk"?"Walk only":mode==="mixed"?"Bus + Metro":mode==="metro"?"Metro + walk":"Bus + walk";
 }
 function transitModeLabel(leg){
   const label=leg.mode==="metro"?"Metro":"Bus";
@@ -1961,7 +1995,7 @@ function multiJourneyLabel(journey){
   return label+(sameStopBusWait(journey)||journey?.transfer?.kind==="walking_stop_change"?" · 1 bus change":"");}
 function multiSteps(journey){
   const walks=list(journey.walks),legs=list(journey.legs),transfers=walks.filter(w=>w.kind==="transfer");
-  const steps=walks.filter(w=>w.kind==="access").map(w=>({walk:w})),wait=sameStopBusWait(journey);
+  const steps=walks.filter(w=>w.kind==="access"||w.kind==="direct").map(w=>({walk:w})),wait=sameStopBusWait(journey);
   legs.forEach((leg,index)=>{
     steps.push({leg});
     if(index<legs.length-1&&wait)steps.push({wait});else if(index<legs.length-1&&transfers[index])steps.push({walk:transfers[index]});
@@ -1971,8 +2005,33 @@ function multiSteps(journey){
 }
 function multiStepLabel(step){
   if(step.wait)return "Change bus at same stop";
+  if(step.walk?.kind==="direct")return "Direct walk";
   if(step.walk){if(step.walk.type==="exact_indexed_stop")return step.walk.kind==="access"?"Boarding point":"Alighting point";return step.walk.kind==="transfer"?"Transfer walk":step.walk.kind==="access"?"Access walk":"Egress walk";}
   return transitModeLabel(step.leg||{});
+}
+function rideMinutes(leg){
+  // Paired ends of a frequency window refer to the same scheduled run.
+  const start=asDate(leg.departure??leg.departure_window?.[0]),end=asDate(leg.arrival??leg.arrival_window?.[0]);
+  return start&&end&&end>=start?Math.ceil((end-start)/60000):null;
+}
+function routeDistance(m){
+  return m>=1000?Number((m/1000).toFixed(2))+" km":Math.round(m)+" m";
+}
+function rideDistance(leg){
+  const geometry=leg.geometry;
+  return geometry?.type==="gtfs_shape"&&Number.isFinite(geometry.distance_m)&&geometry.distance_m>0?
+    routeDistance(geometry.distance_m):null;
+}
+function stepSummary({walk,leg,wait}){
+  if(wait)return "Change bus";
+  if(leg){
+    const minutes=rideMinutes(leg);
+    return [transitModeLabel(leg),rideDistance(leg),minutes===null?null:minutes+" min"].filter(Boolean).join(" · ");
+  }
+  if(walk.type==="exact_indexed_stop")return walk.kind==="access"?"At boarding stop":"At alighting stop";
+  const seconds=walk.mapped_walk_seconds??walk.estimated_seconds;
+  return [walk.kind==="transfer"?"Change on foot":"Walk",Number.isFinite(walk.distance_m)?routeDistance(walk.distance_m):null,
+    Number.isFinite(seconds)?Math.ceil(seconds/60)+" min":null].filter(Boolean).join(" · ");
 }
 function multiWalkCard(parent,walk){
   const el=add(parent,"div",null,"multimodal-step");
@@ -1985,12 +2044,13 @@ function multiWalkCard(parent,walk){
     if(walk.station_access_allowance_seconds>0)add(el,"p",Math.ceil(walk.station_access_allowance_seconds/60)+" min assumed for station "+walk.station_access_kind+".","small");
     return;
   }
-  const estimate=Number.isFinite(walk.estimated_seconds)?Math.ceil(walk.estimated_seconds/60)+" min estimated":null;
+  const seconds=walk.mapped_walk_seconds??walk.estimated_seconds;
+  const estimate=Number.isFinite(seconds)?Math.ceil(seconds/60)+" min estimated":null;
   const distance=Number.isFinite(walk.distance_m)?Math.round(walk.distance_m)+" m mapped path":null;
   const timeframe=walk.departure||walk.arrival?scheduleTime(walk.departure,walk.departure_window)+" → "+scheduleTime(walk.arrival,walk.arrival_window):null;
   add(el,"p",[estimate,distance,timeframe].filter(Boolean).join(" · "),"small muted");
   if(Number.isFinite(walk.origin_snap_m)||Number.isFinite(walk.destination_snap_m))add(el,"p","Path endpoint offsets: "+[walk.origin_snap_m,walk.destination_snap_m].map(m=>Number.isFinite(m)?Math.round(m)+" m":"unknown").join(" / ")+". Exact access not verified.","tiny muted");
-  if(isAutoPoint()&&Number.isFinite(walk.assumed_gap_seconds)&&walk.assumed_gap_seconds>0)add(el,"p",Math.ceil(walk.assumed_gap_seconds/60)+" min assumed endpoint-gap time included in elapsed estimate; no connector path shown.","tiny muted");
+  if(isAutoPoint()&&Number.isFinite(walk.assumed_gap_seconds)&&walk.assumed_gap_seconds>0)add(el,"p",walk.assumed_gap_seconds+" s assumed endpoint-gap time included in elapsed estimate. No connector path shown.","tiny muted");
   if(Number.isFinite(walk.station_access_allowance_seconds)&&walk.station_access_allowance_seconds>0)add(el,"p","Station entry/exit unverified; "+Math.ceil(walk.station_access_allowance_seconds/60)+" min assumed in elapsed timing. Mapped outdoor path only.","tiny muted");
   if(walk.station_access_note)add(el,"p",walk.station_access_note,"tiny muted");
   add(el,"p",txt(walk.note,"Estimated mapped pedestrian path; accessibility and precise walking time are not guaranteed."),"tiny muted");
@@ -2009,6 +2069,8 @@ function multiBusWaitCard(parent,wait){
 function multiTransitCard(parent,leg){
   const el=add(parent,"div",null,"multimodal-step");el.dataset.mode=leg.mode==="metro"?"metro":"bus";
   add(el,"strong",transitModeLabel(leg),"multimodal-mode");
+  const minutes=rideMinutes(leg),distance=rideDistance(leg);
+  add(el,"p",[minutes===null?null:minutes+" min scheduled",distance?distance+" along the published shape":"Route distance unavailable"].filter(Boolean).join(" · "),"small muted");
   if(leg.route_name)add(el,"p",leg.route_name,"route-name");
   stopTimeline(el,[[txt(leg.from_stop_name,txt(leg.from_stop_id,"Origin stop")),"Depart · "+scheduleTime(leg.departure,leg.departure_window)],
     [txt(leg.to_stop_name,txt(leg.to_stop_id,"Destination stop")),"Arrive · "+scheduleTime(leg.arrival,leg.arrival_window)]]);
@@ -2039,7 +2101,7 @@ function showMultiOptionMap(journey,index,selected){
   $("journey-title").textContent=multiJourneyLabel(journey);
   const ranking=decisionIndices(app.lastCheck);
   const category=index===ranking.recommended?(recommending()?"Fastest supported · ":"Recommended · "):ranking.recommended===null?"For review · ":"Alternative · ";
-  const due=journey.scheduled_deadline_status==="schedule_suggests_within_deadline"?"Within deadline estimate":journey.scheduled_deadline_status==="schedule_suggests_after_deadline"?"After deadline estimate":isAutoPoint()?"Schedule only":"Estimated timing";
+  const due=journey.scheduled_deadline_status==="schedule_suggests_within_deadline"?"Within deadline estimate":journey.scheduled_deadline_status==="schedule_suggests_after_deadline"?"After deadline estimate":journey.mode==="walk"?"Mapped walk":isAutoPoint()?"Schedule only":"Estimated timing";
   $("journey-caption").textContent=category+"Option "+(index+1)+" · "+due+(app.lastCheck?.coverage?.search_truncated?" · partial search":"")+" · arrival unverified";
   const root=clear("journey-summary");
   const title=add(root,"div",null,"summary-route");add(title,"strong",txt(app.origin?.name,"From")+" → "+txt(app.destination?.name,"To"));
@@ -2047,13 +2109,14 @@ function showMultiOptionMap(journey,index,selected){
   add(root,"p",elapsed+"Estimated arrival · "+pointArrivalText(journey),"summary-estimate");
   if(recommending()){
     const first=journey.legs[0];
-    const board=scheduleTime(first.departure,first.departure_window);
-    add(root,"p","Board "+transitModeLabel(first)+" · "+board,"summary-boarding");
-    add(root,"p",ranking.recommended===null?app.lastCheck.decision.reason:
-      "Total includes scheduled waits, walks and changes.","small muted");
+    if(first)add(root,"p","Board "+transitModeLabel(first)+" · "+scheduleTime(first.departure,first.departure_window),"summary-boarding");
+    if(ranking.recommended===null)add(root,"p",app.lastCheck.decision.reason,"small muted");
   }
   showJourneyContext(root,journey);
-  add(root,"p",multiSteps(journey).map(s=>s.wait?"Change bus":s.walk?s.walk.type==="exact_indexed_stop"?(s.walk.kind==="access"?"At boarding stop":"At alighting stop"):s.walk.kind==="transfer"?"Change on foot":"Walk":transitModeLabel(s.leg)).join(" → "),"summary-mode small muted");
+  add(root,"p",multiSteps(journey).map(stepSummary).join(" → "),"summary-mode small muted");
+  const gaps=list(journey.walks).flatMap(w=>[w.origin_snap_m,w.destination_snap_m]).filter(m=>Number.isFinite(m)&&m>0);
+  if(gaps.length)add(root,"p","Mapped walks exclude unverified gaps ("+gaps.map(m=>m+" m").join(", ")+"). Total includes gap allowances"+(journey.legs.length?" and waits.":"."),"tiny muted");
+  else if(recommending()&&journey.legs.length)add(root,"p","Total includes scheduled waits, walks and changes.","small muted");
   add(root,"p","Requested departure · "+scheduleTime(journey.depart_at,null)+(app.lastCheck?.coverage?.search_truncated?" · partial search":"")+" · arrival unverified","summary-technical small muted");
   if(!recommending()&&list(journey.legs).some(leg=>leg.geometry?.type!=="gtfs_shape"))add(root,"p",isAutoPoint()?"Some route shapes unavailable; indexed stops shown.":"Published route shape unavailable for one or more legs; indexed stops only, no guessed transit line.","summary-technical small muted");
   if(adaptedPoint()){const labels=["origin","destination"].map(side=>app[side]?.access_point&&app.pointLandmarks[side]?txt(app.pointLandmarks[side].name)+" ("+Math.round(app[side].access_shift_m)+" m straight-line shift)":null).filter(Boolean);add(root,"p","Original landmark: "+labels.join(" · ")+" — gaps excluded from route and timing. Entrances unverified.","access-gap-note");}updateControls();
@@ -2118,8 +2181,9 @@ function multimodalResult(result,sent){
       const walking=Math.ceil(journey.total_walk_estimated_seconds/60);
       const change=journey.transfers?"one change":"direct";
       const late=journey.scheduled_deadline_status==="schedule_suggests_after_deadline";
-      add(listEl,"li",journey.legs.map(transitModeLabel).join(" → ")+" · "+total+" min · "+change+
-        (walking?" · "+walking+" min walking":"")+(late?" · after deadline":""));
+      const label=journey.mode==="walk"?"Walk only · "+total+" min":
+        journey.legs.map(transitModeLabel).join(" → ")+" · "+total+" min · "+change+(walking?" · "+walking+" min walking":"");
+      add(listEl,"li",label+(late?" · after deadline":""));
     }
   }else if(!recommending()&&(ranking.scheduleBest!==null||ranking.recommended!==null)){
     kv(decision,[["Schedule best",ranking.scheduleBest!==null?"Option "+(ranking.scheduleBest+1):"None"],
@@ -2149,6 +2213,14 @@ function multimodalResult(result,sent){
     $("journey-title").textContent=txt(result.decision?.title,"No supported journey");
     $("journey-caption").textContent=txt(result.decision?.reason,txt(result.message,"Try different points, time or a single transport mode."));
     if(result.decision?.next_step)add($("journey-summary"),"p",result.decision.next_step,"small");
+    const side=result.decision?.edit_endpoint;
+    if(recommending()&&["origin","destination"].includes(side)){
+      const label=side==="origin"?"From":"To";
+      const change=add($("journey-summary"),"button","Change "+label+" point","secondary");
+      change.type="button";change.addEventListener("click",()=>{
+        setSheetExpanded(false);setSearchCollapsed(false);$(side+"-query").focus();
+      });
+    }
     const edit=add($("journey-summary"),"button","Change departure time","secondary");
     edit.type="button";edit.addEventListener("click",()=>{
       setSearchCollapsed(false);$("trip-options").open=true;$("depart-at").focus();
@@ -2181,9 +2253,12 @@ async function check(remember=false,forceLive=false,stress=false){
       throw new Error("The saved point commute changed. Reopen it from Saved before checking again.");
     }
     if(["recommend","auto-point-bus"].includes(req.endpoint)){
-      if(!isAutoPoint()||scopeVersion!==app.scopeVersion||app.page!=="live"||document.hidden||(stress&&stressGeneration!==pointStressGeneration))return;
+      // An offline recommendation can finish while the tab is in the
+      // background. Keep the visible-tab rule for the separate delay pilot.
+      if(!isAutoPoint()||scopeVersion!==app.scopeVersion||app.page!=="live"||
+        (req.endpoint!=="recommend"&&document.hidden)||(stress&&stressGeneration!==pointStressGeneration))return;
       let current;try{current=planInputs();}catch{return;}
-      if(JSON.stringify(current.payload)!==JSON.stringify(req.payload))return;
+      if(current.endpoint!==req.endpoint||JSON.stringify(current.payload)!==JSON.stringify(req.payload))return;
       if(req.endpoint==="recommend")multimodalResult(result,req);
       else autoPointResult(result,req);
       if(stress){renderStress("point-stress-output",result);if(ownsFocus(runFocus))setSheetExpanded(true);else $("view-evidence").textContent="View delay comparison";}
@@ -2509,7 +2584,7 @@ async function retryStreetMap(){
 // Street map tiles use the saved preference; transit data and search remain separate.
 try{app.streetOnline=localStorage.getItem("transitsense-street-online")==="true";}catch{}
 $("street-online").checked=app.streetOnline;
-MAP?.mount($("map"),{preferOnline:app.streetOnline,onBasemapStatus:renderStreetStatus,onStop:openMapStop,onPick(point){if(!app.pickSide)return;const side=app.pickSide;if(side==="board"){run("Finding nearby indexed bus stops…",()=>findBoardNearby(point));return;}run(isMultimodal()?"Selecting journey point…":"Finding indexed stops near your pin…",()=>nearby(side,point),()=>$(app.activeSide+"-query"));},onMarker:displayMarker,status(message){
+MAP?.mount($("map"),{preferOnline:app.streetOnline,onBasemapStatus:renderStreetStatus,onStop:openMapStop,onPick(point){if(!app.pickSide)return;const side=app.pickSide;if(side==="board"){run("Finding nearby indexed bus stops…",()=>findBoardNearby(point),()=>$("stop-board-results").querySelector("button")||$("stop-board-results"));return;}run(isMultimodal()?"Selecting journey point…":"Finding indexed stops near your pin…",()=>nearby(side,point),()=>$(app.activeSide+"-query"));},onMarker:displayMarker,status(message){
   if(typeof message==="string"&&message)notify(message);
 }});
 let preference="system";try{preference=localStorage.getItem("transitsense-appearance")||"system";}catch{}
@@ -2625,7 +2700,6 @@ for(const side of ["origin","destination"]){
   $("search-"+side).addEventListener("click",()=>run(searchStatus(),()=>search(side)));
   $(side+"-query").addEventListener("focus",()=>activeEndpoint(side));
   $("access-"+side).addEventListener("click",()=>run("Finding mapped access points…",()=>findMappedAccess(side)));
-  $("coords-"+side).addEventListener("click",()=>run(isMultimodal()?"Selecting journey point…":"Finding nearby indexed stops…",()=>nearby(side,{lat:$("pin-lat").value===""?NaN:Number($("pin-lat").value),lon:$("pin-lon").value===""?NaN:Number($("pin-lon").value)})));
 }
 $("swap-stops").addEventListener("click",()=>{
   if(adaptedPoint())return;

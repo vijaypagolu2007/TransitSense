@@ -1,6 +1,7 @@
 """Read-only, honest map geometry derived from exact static GTFS stop sequences."""
 from __future__ import annotations
 import math
+import unicodedata
 from .live import BBOX
 
 MAX_GEOMETRY_POINTS = 256
@@ -60,18 +61,30 @@ def distance_m(lat, lon, target_lat, target_lon):
     return round(6371008.8 * 2 * math.asin(math.sqrt(min(1., max(0., h)))))
 
 
-def nearby_stops(conn, lat, lon, limit=5):
+def nearby_stops(conn, lat, lon, limit=5, *, radius_m=None):
     if not inside_bbox(lat, lon) or type(limit) is not int or not 1 <= limit <= 10:
         raise ValueError('Invalid location or result limit.')
     # Exclude station parents without actual stop-time records; a planner can
     # use the returned exact IDs. Distances are based on actual indexed coords.
-    rows = conn.execute('SELECT s.stop_id,s.name,s.lat,s.lon,s.parent_station,s.location_type FROM stops s '
-                        'WHERE EXISTS(SELECT 1 FROM stop_times st WHERE st.stop_id=s.stop_id)')
+    sql = 'SELECT s.stop_id,s.name,s.lat,s.lon,s.parent_station,s.location_type FROM stops s WHERE '
+    params = ()
+    if radius_m is not None:
+        # The departure board accepts exact boarding points, never station parents.
+        dy = (radius_m + 2) / 110_500
+        dx = dy / math.cos(math.radians(lat))
+        sql += 'COALESCE(s.location_type,0)=0 AND s.lat BETWEEN ? AND ? AND s.lon BETWEEN ? AND ? AND '
+        params = (lat-dy, lat+dy, lon-dx, lon+dx)
+    rows = conn.execute(sql + 'EXISTS(SELECT 1 FROM stop_times st WHERE st.stop_id=s.stop_id)', params)
     candidates = []
     for sid, name, slat, slon, parent, loc in rows:
         if not valid_coords(slat, slon):
             continue
-        candidates.append({'stop_id':sid,'name':name,'lat':slat,'lon':slon,'parent_station':parent,
-                           'location_type':loc,'distance_m':distance_m(lat,lon,slat,slon)})
+        distance = distance_m(lat,lon,slat,slon)
+        if radius_m is not None and (distance > radius_m or not inside_bbox(slat, slon)
+                or not isinstance(sid, str) or not sid.strip() or len(sid) > 256
+                or any(unicodedata.category(c).startswith("C") for c in sid)):
+            continue
+        candidates.append({'stop_id':sid,'name':name or 'Indexed stop','lat':slat,'lon':slon,'parent_station':parent,
+                           'location_type':loc,'distance_m':distance})
     candidates.sort(key=lambda s:(s['distance_m'],s['name'],s['stop_id']))
     return candidates[:limit]
