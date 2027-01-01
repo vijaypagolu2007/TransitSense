@@ -13,6 +13,8 @@ The [pinned setup](scripts/setup_pinned.py) uses the archive identities in [shap
 
 The bus index keeps trips whose stops lie entirely within the demonstration area, roughly 17.2–17.7° N and 78.2–78.7° E. A route crossing this boundary can lose trips even if a stop falls inside it. The metro schedule is an unofficial compilation. Station, platform and direction distinctions matter. A frequency-based service may yield a window instead of a unique departure. Dates outside calendar coverage may yield no service in the index.
 
+New bus indexes preserve station-level transfer rules for retained platforms even if the parent station is outside the clip. When provided, numeric GTFS `route_type` must be 3 for bus or 1 for metro. Invalid and unsupported values stop the import. Archives without this field still rely on the selected mode.
+
 Pinned bytes allow repeatable indexing. They can age out of service or diverge from the current live source. A successful build or readiness check establishes no current service guarantee.
 
 No real interchange list or stop fingerprints ship with the source. The [example](interchanges.example.json) uses fictional IDs only. Private pairs must come from authorized local indexes and independently checked facility references. Hashing an ID provides neither confidentiality nor redistribution rights. Keep the private list out of source packages. A station reference does not verify the walking path or imply operator endorsement.
@@ -21,7 +23,7 @@ No real interchange list or stop fingerprints ship with the source. The [example
 
 Map data © OpenStreetMap contributors. The [bundled geographic database](transitsense/web/basemap/README.md) is a clipped, filtered and simplified ODbL derivative. The [source record](transitsense/web/basemap/SOURCE.json) identifies the Telangana snapshot and digests. It supports offline streets and a limited named-place lookup. A landmark anchor can fall far from the correct entrance.
 
-The walking builder reads a separate OSM PBF and constructs a directed graph. Refreshing that graph can give it a different date from the display map. Gaps between a point and the graph are unverified. Barriers, crossings, step-free access, temporary closures and actual walking times require independent checks.
+The walking builder reads a separate OSM PBF and constructs a directed graph. Direction policy 2 checks directional foot and general access tags, conditional restrictions and conveying direction. A legacy index contains edges without the underlying way tags. Replaying those edges cannot establish whether they satisfy the new policy. Refreshing that graph can give it a different date from the display map. Gaps between a point and the graph are unverified. Barriers, crossings, step-free access, temporary closures and actual walking times require independent checks.
 
 ## Live reports
 

@@ -14,6 +14,8 @@ import math
 import sqlite3
 from time import monotonic
 
+from . import search_limits
+
 IST = timezone(timedelta(hours=5, minutes=30), "IST")
 SEARCH_SECONDS = 24 * 60 * 60
 MAX_SERVICE_LOOKBACK = 7
@@ -21,6 +23,8 @@ ASSUMED_TRANSFER_SECONDS = 5 * 60
 CHUNK = 500
 POINT_SAME_STOP_SCAN_SECONDS = 3.0
 POINT_SAME_STOP_SCAN_CHECKS = 20_000
+EARLY_SCAN_MIN_TRIPS = 96
+EARLY_SCAN_SECONDS = 2 * 60 * 60
 
 
 @dataclass(frozen=True)
@@ -95,9 +99,9 @@ def _midnight(day):
 
 def _expand_stop(conn, stop_id):
     rows = _query(conn, "SELECT stop_id, location_type FROM stops WHERE stop_id=?", (stop_id,))
-    if not rows:
+    if not rows or rows[0]["location_type"] not in (None, 0, 1):
         return set()
-    out = {stop_id}
+    out = {stop_id} if rows[0]["location_type"] != 1 else set()
     # Only a selected station expands to its explicitly identified platforms.
     if rows[0]["location_type"] == 1:
         out.update(row["stop_id"] for row in _query(
@@ -170,12 +174,25 @@ def _direct_trips(conn, origin, destination):
 
 def _times_for(conn, trip_ids):
     sequences = defaultdict(list)
-    for group in _chunks(trip_ids):
-        for r in _query(conn, f"SELECT * FROM stop_times WHERE trip_id IN "
-                        f"({_marks(group)}) ORDER BY trip_id,sequence", group):
-            sequences[r["trip_id"]].append(StopTime(r["sequence"], r["stop_id"],
-                r["arrival"], r["departure"], r["timepoint"], r["pickup_type"],
-                r["drop_off_type"]))
+    cached = search_limits.timetable(conn)
+    missing = []
+    for key in trip_ids:
+        if cached and key in cached:
+            sequences[key] = cached[key]
+        else:
+            missing.append(key)
+    for group in _chunks(missing):
+        if search_limits.stopped():
+            break
+        cursor = conn.cursor()
+        cursor.row_factory = None  # Stream tuples. Do not retain a second full copy of each batch.
+        for row in cursor.execute("SELECT trip_id,sequence,stop_id,arrival,departure,timepoint,"
+                                 "pickup_type,drop_off_type FROM stop_times WHERE trip_id IN "
+                                 f"({_marks(group)}) ORDER BY trip_id,sequence", group):
+            sequences[row[0]].append(StopTime(*row[1:]))
+        if cached is not None:
+            for key in group:
+                search_limits.remember_times(conn, key, sequences[key])
     return sequences
 
 
@@ -277,10 +294,19 @@ def _transfer_edges(conn, arriving, departing):
     Parent station IDs can apply to their actual platform children. Do not
     infer links based on stop name or geographic proximity.
     """
+    # Reject non-platform occurrences *before* they can take a result
+    # slot. Old indexes may contain stop times at a station or entrance.
     parent_children = defaultdict(set)
-    for r in _query(conn, "SELECT stop_id,parent_station FROM stops WHERE parent_station IS NOT NULL "
-                          "AND parent_station != '' AND (location_type=0 OR location_type IS NULL)"):
-        parent_children[r["parent_station"]].add(r["stop_id"])
+    boardable = set()
+    for ids in _chunks(arriving | departing):
+        for sid, parent in conn.execute(
+                f"SELECT stop_id,parent_station FROM stops WHERE stop_id IN ({_marks(ids)}) "
+                "AND (location_type=0 OR location_type IS NULL)", ids):
+            boardable.add(sid)
+            if parent:
+                parent_children[parent].add(sid)
+    arriving &= boardable
+    departing &= boardable
 
     # (from, to) -> (specificity, allowed, min time, evidence type)
     rules = {}
@@ -299,7 +325,8 @@ def _transfer_edges(conn, arriving, departing):
         seconds = ASSUMED_TRANSFER_SECONDS if seconds is None else seconds
         for a in ({start} | parent_children[start]) & arriving:
             for b in ({end} | parent_children[end]) & departing:
-                specificity = int(a == start) + int(b == end)
+                inherited = r["inherited_endpoints"] if "inherited_endpoints" in r.keys() else 0
+                specificity = int(a == start) + int(b == end) - inherited
                 key = (a, b)
                 old = rules.get(key)
                 evidence = ("gtfs_transfer_assumed_buffer" if r["min_transfer_time"] is None
@@ -331,6 +358,60 @@ def plan_journeys(conn: sqlite3.Connection, origin_id: str, destination_id: str,
     A same-stop transfer without explicit GTFS rules uses a documented
     five-minute assumed buffer. No unverified cross-operator links.
     """
+    started = monotonic() if same_stop_only else None
+    args = (conn, origin_id, destination_id, depart_at, max_transfers, limit, same_stop_only, started)
+    first = _schedule_scan(*args, early=True, checks=0)
+    resume = first.pop("_widen", None)
+    if resume is None:
+        return first
+    # Both passes share a pinned transaction, the clock and the work cap.
+    # Keep verified rows even if the wider scan reaches its limit before
+    # it revisits the best transfer or receives a SQLite interrupt.
+    checks = first.get("same_stop_transfer_search", {}).get("checks", 0)
+    try:
+        return _schedule_scan(*args, early=False, checks=checks, **resume)
+    except sqlite3.OperationalError as exc:
+        reason = search_limits.stopped()
+        if not reason or getattr(exc, "sqlite_errorcode", None) != sqlite3.SQLITE_INTERRUPT:
+            raise
+        _incomplete(first, reason, same_stop_only, checks)
+        return first
+
+
+def _incomplete(base, reason, same_stop_only, checks):
+    base["coverage"] = {"search_truncated": True, "truncation_reason": reason}
+    if same_stop_only:
+        base["same_stop_transfer_search"] = {"truncated": True, "truncation_reason": reason,
+            "checks": checks, "max_checks": POINT_SAME_STOP_SCAN_CHECKS,
+            "soft_budget_seconds": POINT_SAME_STOP_SCAN_SECONDS}
+    base["notes"].append("Schedule search incomplete. Other routes may exist.")
+
+
+def _early_trips(conn, origin, destination, trips, active, ready, cutoff, changes):
+    """A trip arriving by cutoff must touch its endpoint during this interval.
+
+    Include every occurrence, even on a loop or a previous service day. Use
+    only for singleton exact stops on a fixed timetable in a read snapshot.
+    """
+    keep = set()
+    endpoints = [(origin, "departure")]
+    if changes:
+        endpoints.append((destination, "arrival"))
+    for stop, field in endpoints:
+        rows = conn.execute(f"SELECT trip_id,{field} FROM stop_times WHERE stop_id=?", (stop,))
+        for i, (key, seconds) in enumerate(rows):
+            if i % 256 == 0 and search_limits.stopped():
+                break
+            trip = trips.get(key)
+            if trip is not None and seconds is not None and any(
+                    ready <= midnight + seconds <= cutoff for _, midnight in active[trip.service_id]):
+                keep.add(key)
+    return {key: trip for key, trip in trips.items() if key in keep}
+
+
+def _schedule_scan(conn, origin_id, destination_id, depart_at, max_transfers, limit,
+                   same_stop_only, transfer_started, *, early, checks, prefix=(),
+                   earlier_ids=frozenset(), completed=None):
     evidence = {r["key"]: r["value"] for r in _query(conn, "SELECT * FROM metadata")}
     base = {
         "status": "no_route",
@@ -354,6 +435,21 @@ def plan_journeys(conn: sqlite3.Connection, origin_id: str, destination_id: str,
     ready = math.ceil(local.timestamp())
     horizon = ready + SEARCH_SECONDS
     base["depart_at"] = local.isoformat()
+
+    def setup_stopped():
+        reason = search_limits.stopped()
+        if same_stop_only and monotonic() - transfer_started >= POINT_SAME_STOP_SCAN_SECONDS:
+            reason = reason or "same_stop_transfer_time_budget"
+        if not reason:
+            return False
+        _incomplete(base, reason, same_stop_only, checks)
+        if prefix:
+            base["journeys"] = [row[4] for row in prefix]
+            base["status"] = "ok"
+        return True
+
+    if setup_stopped():
+        return base
     origin = _expand_stop(conn, origin_id)
     destination = _expand_stop(conn, destination_id)
     if not origin or not destination or origin_id == destination_id:
@@ -372,7 +468,20 @@ def plan_journeys(conn: sqlite3.Connection, origin_id: str, destination_id: str,
     midnights = {d: _midnight(d) for d in dates}
     active = {sid: [(d, midnights[d]) for d in days[sid]] for sid in {t.service_id for t in trips.values()}}
     trips = {key: trip for key, trip in trips.items() if active[trip.service_id]}
+    if setup_stopped():
+        return base
+    cutoff = ready + EARLY_SCAN_SECONDS
+    narrowed = False
+    if (early and len(trips) >= EARLY_SCAN_MIN_TRIPS and (not max_transfers or same_stop_only)
+            and len(origin) == len(destination) == 1 and search_limits.timetable(conn) is not None
+            and conn.execute("SELECT 1 FROM frequencies LIMIT 1").fetchone() is None):
+        selected = _early_trips(conn, next(iter(origin)), next(iter(destination)),
+                                trips, active, ready, cutoff, same_stop_only)
+        if len(selected) * 2 < len(trips):
+            trips, narrowed = selected, True
     times = _times_for(conn, trips)
+    if setup_stopped():
+        return base
     frequencies = _frequencies(conn, trips)
     # Reject trips with contradictory known chronology. Intermediates may have
     # missing times, but published timestamps that go backwards are not valid.
@@ -390,7 +499,9 @@ def plan_journeys(conn: sqlite3.Connection, origin_id: str, destination_id: str,
     # Retain ordered occurrences (not just route membership) to support loops.
     forward = defaultdict(list)
     backward = defaultdict(list)
-    for key, trip in trips.items():
+    for index, (key, trip) in enumerate(trips.items()):
+        if index % 64 == 0 and setup_stopped():
+            return base
         seq = times[key]
         if not coherent(seq):
             continue
@@ -410,10 +521,15 @@ def plan_journeys(conn: sqlite3.Connection, origin_id: str, destination_id: str,
                     if board.can_board and alight.arrival >= board.departure:
                         backward[board.stop_id].append(Segment(trip, board, alight))
 
-    results = []
-    seen = set()
+    results = list(prefix)
+    seen = {row[3] for row in results}
 
     def collect(legs, first_lower, final_upper, *, transfer=None):
+        # A strictly later result cannot enter a full retained class.
+        if len(results) >= limit:
+            ranked = [r for r in results if r[1] == len(legs)-1] if same_stop_only else results
+            if len(ranked) >= limit and final_upper > ranked[-1][0]:
+                return
         signature = tuple((leg["trip_id"], leg["from_sequence"], leg["to_sequence"],
                            leg["service_date"], leg["departure"] or tuple(leg["departure_window"]))
                           for leg in legs)
@@ -462,19 +578,24 @@ def plan_journeys(conn: sqlite3.Connection, origin_id: str, destination_id: str,
 
     for stop in sorted(destination):
         for segment in forward.get(stop, ()):
+            if segment.trip.trip_id in earlier_ids:
+                continue
             leg = leg_for(segment, ready)
             if leg:
                 collect([leg[0]], leg[1], leg[4])
 
-    transfer_checks = 0
+    completed = {} if completed is None else completed
+    transfer_checks = checks
     transfer_truncated = False
     transfer_reason = None
-    transfer_started = monotonic() if same_stop_only else None
     def transfer_allow(count=False):
         nonlocal transfer_checks, transfer_truncated, transfer_reason
         if not same_stop_only:
             return True
         if transfer_truncated:
+            return False
+        if search_limits.stopped():
+            transfer_truncated, transfer_reason = True, search_limits.stopped()
             return False
         if monotonic() - transfer_started >= POINT_SAME_STOP_SCAN_SECONDS:
             transfer_truncated, transfer_reason = True, "same_stop_transfer_time_budget"
@@ -486,7 +607,7 @@ def plan_journeys(conn: sqlite3.Connection, origin_id: str, destination_id: str,
             transfer_checks += 1
         return True
 
-    if max_transfers:
+    if max_transfers and transfer_allow():
         edges = _transfer_edges(conn, set(forward), set(backward))
         for a, links in edges.items():
             if not transfer_allow():
@@ -497,8 +618,16 @@ def plan_journeys(conn: sqlite3.Connection, origin_id: str, destination_id: str,
                          for b, seconds, basis in links if b == a]
                 if not links:
                     continue
+            # Widening can only add trips. The best two first trips per
+            # route from the completed pass still dominate its other first
+            # trips. Only new first trips need all the old onward checks.
+            previous = completed.get(a)
             best_by_route = defaultdict(dict)
+            for leg in previous or ():
+                best_by_route[leg[0]["route_id"]][leg[0]["trip_id"]] = leg
             for segment in forward[a]:
+                if previous is not None and segment.trip.trip_id in earlier_ids:
+                    continue
                 if not transfer_allow(count=True):
                     break
                 leg = leg_for(segment, ready)
@@ -509,18 +638,30 @@ def plan_journeys(conn: sqlite3.Connection, origin_id: str, destination_id: str,
                 if prev is None or (leg[4], leg[1]) < (prev[4], prev[1]):
                     by_trip[segment.trip.trip_id] = leg
             first_legs = [leg for per_trip in best_by_route.values()
-                          for leg in sorted(per_trip.values(), key=lambda l: (l[4], l[1]))[:2]]
+                          for leg in sorted(per_trip.values(), key=lambda l: (l[4], l[1], l[0]["trip_id"]))[:2]]
+            if narrowed:
+                completed[a] = first_legs
             for b, seconds, basis in links:
                 if not transfer_allow():
                     break
+                added = ([s for s in backward[b] if s.trip.trip_id not in earlier_ids]
+                         if previous is not None else None)
                 for first in first_legs:
                     if not transfer_allow():
                         break
                     connection_ready = first[4] + seconds
+                    # A later express can displace a slow first trip. Do
+                    # not spend the narrow pass on changes that cannot
+                    # arrive within it. Reconsider them in the wide pass.
+                    if narrowed and connection_ready > cutoff:
+                        continue
                     ranked = [r for r in results if r[1] == 1] if same_stop_only else results
                     if connection_ready > horizon or (len(ranked) >= limit and connection_ready > ranked[-1][0]):
                         continue
-                    for segment in backward[b]:
+                    checked = (added is not None and first[0]["trip_id"] in earlier_ids
+                               and connection_ready <= cutoff)
+                    onward = added if checked else backward[b]
+                    for segment in onward:
                         if not transfer_allow(count=True):
                             break
                         if first[0]["trip_id"] == segment.trip.trip_id:
@@ -554,6 +695,15 @@ def plan_journeys(conn: sqlite3.Connection, origin_id: str, destination_id: str,
         chosen = sorted(choices[:limit], key=lambda r: (r[0], r[1], r[2], repr(r[3])))
     else:
         chosen = results[:limit]
+    if narrowed and not transfer_truncated:
+        # Every omitted trip must depart or arrive after cutoff. Preserve
+        # both reserved classes, including direct service on a later trip.
+        classes = {row[1] for row in chosen}
+        filled = len(chosen) == limit and chosen[-1][0] <= cutoff
+        if same_stop_only and limit >= 2:
+            filled = filled and 1 in classes and (0 in classes or first_trips.keys().isdisjoint(last_trips))
+        if not filled:
+            base["_widen"] = dict(prefix=chosen, earlier_ids=frozenset(trips), completed=completed)
     base["journeys"] = [row[4] for row in chosen]
     if base["journeys"]:
         base["status"] = "ok"

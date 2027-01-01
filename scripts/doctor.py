@@ -5,7 +5,7 @@ from contextlib import closing, contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from transitsense import shape_geometry,walking
+from transitsense import gtfs,shape_geometry,walking
 ROOT=Path(__file__).resolve().parents[1];SHA=re.compile(r'[0-9a-f]{64}\Z')
 _READ_RECEIPTS=ContextVar("doctor_read_receipts",default=None)
 
@@ -82,11 +82,7 @@ def schedule(path,mode):
         with _read(path) as c:
             meta=_meta(c)
             if meta.get('mode')!=mode or not SHA.fullmatch(meta.get('sha256','')) or not meta.get('feed_version'):return 'incompatible',{}
-            required={'routes':'route_id,short_name,long_name','stops':'stop_id,name,lat,lon,parent_station,location_type','trips':'trip_id,route_id,service_id,headsign,direction_id','stop_times':'trip_id,sequence,stop_id,arrival,departure,timepoint,pickup_type,drop_off_type'}
-            optional={'calendar':'service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date','calendar_dates':'service_id,date,exception_type','frequencies':'trip_id,start_time,end_time,headway_secs,exact_times','transfers':'from_stop_id,to_stop_id,transfer_type,min_transfer_time'}
-            for table,columns in required.items():
-                if c.execute('SELECT '+columns+' FROM '+table+' LIMIT 1').fetchone() is None:return 'incompatible',{}
-            for table,columns in optional.items():c.execute('SELECT '+columns+' FROM '+table+' LIMIT 1').fetchone()
+            if not gtfs.has_schedule_tables(c):return 'incompatible',{}
         return 'ready',meta
     except _BusyIndex:return 'busy',{}
     except (OSError,ValueError,TypeError,RuntimeError,sqlite3.Error):return 'unreadable',{}

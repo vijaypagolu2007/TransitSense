@@ -15,6 +15,7 @@ interchanges.example.json
 scripts/audit_live_identity.py
 scripts/audit_release.py
 scripts/benchmark_public_search_cache.py
+scripts/benchmark_routing.py
 scripts/build_offline_basemap.py
 scripts/build_shape_index.py
 scripts/build_walk_index.py
@@ -36,6 +37,7 @@ scripts/evaluate_map_identity_diagnostics.py
 scripts/evaluate_point_bus_auto.py
 scripts/evaluate_point_decisions.py
 scripts/evaluate_point_discovery.py
+scripts/evaluate_routing_recovery.py
 scripts/evaluate_snap_screening.py
 scripts/evaluate_source_health.py
 scripts/evaluate_source_observability.py
@@ -47,6 +49,7 @@ scripts/launch.py
 scripts/manage_local_memory.py
 scripts/observe_source_health.py
 scripts/review_source_observation.py
+scripts/routing_reference.py
 scripts/setup_pinned.py
 scripts/ui_fixture.py
 scripts/ui_harness.js
@@ -117,6 +120,7 @@ tests/test_point_evidence_audit.py
 tests/test_recommend.py
 tests/test_release_audit.py
 tests/test_routing.py
+tests/test_routing_reliability.py
 tests/test_same_stop_bus_policy.py
 tests/test_setup_helpers.py
 tests/test_shape_geometry.py
@@ -261,6 +265,7 @@ transitsense/point_decision_stress.py
 transitsense/point_decisions.py
 transitsense/point_discovery.py
 transitsense/routing.py
+transitsense/search_limits.py
 transitsense/shape_geometry.py
 transitsense/source_health.py
 transitsense/source_observability.py

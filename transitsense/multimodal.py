@@ -16,8 +16,9 @@ import math
 import sqlite3
 import time
 
-from . import map_geometry, routing, walking
-from .walk_to_stops import snap_id, verified_walk
+from . import map_geometry, routing, walking, search_limits, shape_geometry
+from .walk_to_stops import snap_id, verified_walk, verify_directed_path
+from .walk_to_stops_policy import validate_path
 
 INTERCHANGE_FILE = Path(__file__).resolve().parent.parent / ".transitsense" / "interchanges.json"
 MAX_CONFIG_BYTES = 16 * 1024
@@ -153,7 +154,7 @@ def _local_transfers(catalogue, bus_conn, metro_conn, budget):
 
 def _stop(conn, stop_id):
     row = conn.execute(
-        "SELECT stop_id,name,lat,lon FROM stops WHERE stop_id=? AND EXISTS("
+        "SELECT stop_id,name,lat,lon FROM stops WHERE stop_id=? AND COALESCE(location_type,0)=0 AND EXISTS("
         "SELECT 1 FROM stop_times WHERE stop_times.stop_id=stops.stop_id)",
         (stop_id,)).fetchone()
     if row is None:
@@ -168,15 +169,26 @@ def _feed_metadata(conn):
            if k in fields and isinstance(v, str)}
     if "source" in out and not out["source"].startswith(("http://", "https://")):
         out["source"] = "Local GTFS index"
+    if (out.get("mode"), out.get("sha256")) in shape_geometry._PINNED_ARCHIVES:
+        out["pinned_schedule"] = True
     return out
 
 
-def _walk(graph, start, end, maximum, max_snap_m):
+def _walk(graph, start, end, maximum, max_snap_m, budget=None):
     """Validate the graph contract without ever filling gaps with straight lines."""
+    def incomplete(reason):
+        if budget is not None:
+            budget.truncate(search_limits.stopped() or reason)
+
     try:
         result = graph.route(start, end, max_distance_m=maximum, max_snap_m=max_snap_m)
-    except (OSError, sqlite3.Error, ValueError, TypeError, KeyError):
+    except (OSError, sqlite3.Error):
+        incomplete("walking_read_failed")
         return None
+    except (ValueError, TypeError, KeyError):
+        return None
+    if result is None and getattr(graph, "last_limit", None):
+        incomplete(graph.last_limit)
     if not isinstance(result, dict) or result.get("type") != "osm_pedestrian_path":
         return None
     path = result.get("path")
@@ -187,7 +199,24 @@ def _walk(graph, start, end, maximum, max_snap_m):
             or any(_point(p) is None for p in path)):
         return None
     distance, seconds, snap_a, snap_b = values
-    if distance + snap_a + snap_b > maximum or snap_a > max_snap_m or snap_b > max_snap_m:
+    if isinstance(graph, walking.WalkingGraph):
+        # Preserve this endpoint's raw response fields, but check the same
+        # exact gaps, unrounded cap and directed proof used by Automatic.
+        try:
+            digest = graph.source_digest()
+        except (OSError, sqlite3.Error, ValueError):
+            incomplete("walking_read_failed")
+            return None
+        limits = dict(origin_limit=max_snap_m, destination_limit=max_snap_m)
+        proof = validate_path(result, start, end, digest, maximum=maximum, **limits)
+        if not proof:
+            return None
+        verified = verify_directed_path(graph, proof, start, end, digest, **limits)
+        if verified is None:
+            incomplete("path_proof_incomplete")
+        if verified is not True:
+            return None
+    elif distance + snap_a + snap_b > maximum or snap_a > max_snap_m or snap_b > max_snap_m:
         return None
     # Validate endpoints against graph's reported snap distances (metre
     # rounding tolerance). It must not substitute a path at another location.
@@ -212,13 +241,18 @@ def _snap_limit(point):
     return MAX_ACCESS_SNAP_M if "stop_id" in point or "metro_stop_id" in point else walking.MAX_SNAP_M
 
 
-def _automatic_walk(graph, start, end, maximum, budget):
+def _automatic_walk(graph, start, end, maximum, budget, *, snap_limit=None):
     if not budget.walk():
         return None
-    proof, limited = verified_walk(graph, start, end, graph.source_digest(), maximum=maximum,
-                                   origin_limit=_snap_limit(start), destination_limit=_snap_limit(end))
+    try:
+        proof, limited = verified_walk(graph, start, end, graph.source_digest(), maximum=maximum,
+                                        origin_limit=snap_limit or _snap_limit(start),
+                                        destination_limit=snap_limit or _snap_limit(end))
+    except (OSError, sqlite3.Error, ValueError):
+        budget.truncate(search_limits.stopped() or "walking_read_failed")
+        return None
     if limited:
-        budget.truncate("path_proof_incomplete")
+        budget.truncate(getattr(graph, "last_limit", None) or "path_proof_incomplete")
     if not proof:
         return None
     return {**proof, "from": start, "to": end, "distance_m": proof["mapped_distance_m"],
@@ -227,14 +261,44 @@ def _automatic_walk(graph, start, end, maximum, budget):
                     "those gaps. Physical access, crossings and accessibility are unverified."}
 
 
-def _automatic_nearby(conn, graph, place, direction, budget, mode):
+def _prioritize_connections(conn, ids, anchor, direction, budget):
+    """Reserve the nearest two, then prefer ordered service to the other stop.
+
+    A static match is only a search hint. It confers no walking access or
+    service on the requested date. Retain the same path and schedule caps.
+    """
+    if not anchor or len(ids) <= MAX_AUTOMATIC_CANDIDATES or not budget.allow():
+        return ids
+    condition = ("s.sequence < t.sequence AND s.departure >= 0 AND t.arrival >= s.departure "
+                 "AND COALESCE(s.pickup_type,0)=0 AND COALESCE(t.drop_off_type,0)=0"
+                 if direction == "access" else
+                 "s.sequence > t.sequence AND t.departure >= 0 AND s.arrival >= t.departure "
+                 "AND COALESCE(t.pickup_type,0)=0 AND COALESCE(s.drop_off_type,0)=0")
+    marks = ",".join("?" for _ in ids)
+    try:
+        matches = {row[0] for row in conn.execute(
+            "SELECT DISTINCT s.stop_id FROM stop_times t JOIN stop_times s ON t.trip_id=s.trip_id "
+            f"WHERE t.stop_id=? AND s.stop_id IN ({marks}) AND {condition}", [anchor, *ids])}
+    except sqlite3.Error:
+        budget.truncate(search_limits.stopped() or "stop_pair_lookup_unavailable")
+        return ids
+    return ids[:2] + sorted(ids[2:], key=lambda sid: sid not in matches)
+
+
+def _automatic_nearby(conn, graph, place, direction, budget, mode, opposite):
     """Direction first, then path proof; never silently exchange co-located IDs."""
     from .point_bus_auto import _shortlist
+    if not budget.allow():
+        return []
     chosen_mode = "metro" if "metro_stop_id" in place else "bus"
     chosen = place.get("metro_stop_id", place.get("stop_id"))
     ids = _shortlist(conn, place, direction, budget, True, include_headways=True,
                      preferred=chosen if mode == chosen_mode else None)
     budget.shortlists[direction][mode] = len(ids)
+    anchor = opposite.get("metro_stop_id" if mode == "metro" else "stop_id")
+    ids = _prioritize_connections(conn, ids, anchor, direction, budget)
+    if not budget.allow():
+        return []
     candidates = []
     initial_walks = budget.walk_calls
     point_node = budget.snap(graph, place) if graph else None
@@ -287,7 +351,7 @@ def _nearby(conn, graph, place, direction, budget):
         a, b = (place, stop) if direction == "access" else (stop, place)
         if not budget.walk():
             break
-        walk = _walk(graph, a, b, MAX_ACCESS_M, MAX_ACCESS_SNAP_M)
+        walk = _walk(graph, a, b, MAX_ACCESS_M, MAX_ACCESS_SNAP_M, budget)
         if walk is not None:
             candidates.append((stop, walk))
     candidates.sort(key=lambda item: (item[1]["estimated_seconds"], item[1]["distance_m"],
@@ -317,7 +381,13 @@ class _WorkBudget:
         limit = _snap_limit(point)
         key = point["lat"], point["lon"], limit
         if key not in self.snaps:
-            self.snaps[key] = snap_id(graph, point, limit)
+            if not self.allow():
+                return None
+            try:
+                self.snaps[key] = snap_id(graph, point, limit)
+            except (OSError, sqlite3.Error, ValueError):
+                self.truncate(search_limits.stopped() or "walking_read_failed")
+                self.snaps[key] = None
         return self.snaps[key]
 
     def _stop(self, reason):
@@ -332,6 +402,9 @@ class _WorkBudget:
         self._stop(reason)
 
     def allow(self):
+        reason = search_limits.stopped()
+        if reason:
+            return self._stop(reason)
         if time.monotonic() - self.started >= SEARCH_BUDGET_SECONDS:
             return self._stop("search_time_budget")
         return True
@@ -410,7 +483,7 @@ def _inactive_calendar(connections, depart):
     days = [depart.date() + timedelta(days=i) for i in range(-routing.MAX_SERVICE_LOOKBACK, 2)]
     for conn in connections.values():
         ids = [row[0] for row in conn.execute(
-            "SELECT service_id FROM calendar UNION SELECT service_id FROM calendar_dates LIMIT 501")]
+            "SELECT DISTINCT service_id FROM trips LIMIT 501")]
         if len(ids) > 500 or any(routing._active_days(conn, ids, days).values()):
             return False
     return True
@@ -470,23 +543,36 @@ def plan_multimodal(bus_conn, metro_conn, walk_graph, origin, destination,
         # stop cluster must not consume the entire budget before a short walk.
         foot_path = None
         foot_status = None
-        if automatic and direct_walk and walk_graph is not None and any(
+        if automatic and direct_walk and walk_graph is not None and budget.allow() and any(
                 "stop_id" not in p and "metro_stop_id" not in p for p in (origin, destination)):
             start, end = (budget.snap(walk_graph, p) for p in (origin, destination))
             if start is None or end is None:
-                foot_status = "no_snap"
+                foot_status = "incomplete" if budget.truncated else "no_snap"
             elif start == end:
                 foot_status = "same_node"
             elif map_geometry.distance_m(origin["lat"], origin["lon"], destination["lat"], destination["lon"]) > walking.MAX_DISTANCE_M:
                 foot_status = "outside_radius"
             else:
                 foot_path = _automatic_walk(walk_graph, origin, destination, walking.MAX_DISTANCE_M, budget)
-                foot_status = "ok" if foot_path else "no_verified_path"
+                foot_status = "ok" if foot_path else "incomplete" if budget.truncated else "no_verified_path"
 
         def endpoints(place, direction):
-            return {mode: (_automatic_nearby(conn, walk_graph, place, direction, budget, mode)
-                           if automatic else _nearby(conn, walk_graph, place, direction, budget))
-                    for mode, conn in connections.items()}
+            opposite = destination if direction == "access" else origin
+            found = {}
+            for mode, conn in connections.items():
+                if not automatic:
+                    found[mode] = _nearby(conn, walk_graph, place, direction, budget)
+                    continue
+                try:
+                    found[mode] = _automatic_nearby(conn, walk_graph, place, direction, budget, mode, opposite)
+                except sqlite3.Error:
+                    # A progress-handler interrupt while discovering stops
+                    # cannot invalidate an already verified direct walk.
+                    if not search_limits.stopped():
+                        raise
+                    budget.truncate(search_limits.stopped())
+                    found[mode] = []
+            return found
         access = endpoints(origin, "access")
         egress = endpoints(destination, "egress")
     except (OSError, sqlite3.Error, ValueError, TypeError, KeyError):
@@ -671,6 +757,8 @@ def plan_multimodal(bus_conn, metro_conn, walk_graph, origin, destination,
                 coverage["same_stop_transfer_checks"] += scan["checks"]
             if scan.get("truncated") is True:
                 budget._stop("same_stop_transfer_scan_budget")
+                if scan.get("truncation_reason"):
+                    budget.truncate(scan["truncation_reason"])
             for raw in result.get("journeys",[]) if result.get("status") == "ok" else []:
                 legs=raw.get("legs")
                 if not isinstance(legs,list) or not 1<=len(legs)<=2:
@@ -724,7 +812,7 @@ def plan_multimodal(bus_conn, metro_conn, walk_graph, origin, destination,
     if transfer_tasks and budget.allow():
         run_bus_transfer_task(transfer_tasks.pop(0))
 
-    compare_mixed = not bus_only and (not automatic or (bus_transfers and len(active_modes) == 2 and walk_graph is not None))
+    compare_mixed = not bus_only and budget.allow() and (not automatic or (bus_transfers and len(active_modes) == 2 and walk_graph is not None))
     catalogue = (_load_interchanges() if transfers is None else transfers) if compare_mixed else ()
     if isinstance(catalogue, (list, tuple)):
         checked_pairs = set()
@@ -755,16 +843,15 @@ def plan_multimodal(bus_conn, metro_conn, walk_graph, origin, destination,
                     ("bus", "metro", bus, metro), ("metro", "bus", metro, bus)):
                 if not access[first_mode] or not egress[second_mode]:
                     continue
-                if not budget.walk():
-                    break
-                transfer_walk = _walk(walk_graph, change_a, change_b, MAX_TRANSFER_M, MAX_TRANSFER_SNAP_M)
+                if automatic:
+                    transfer_walk = _automatic_walk(walk_graph, change_a, change_b, MAX_TRANSFER_M,
+                                                    budget, snap_limit=MAX_TRANSFER_SNAP_M)
+                else:
+                    if not budget.walk():
+                        break
+                    transfer_walk = _walk(walk_graph, change_a, change_b, MAX_TRANSFER_M, MAX_TRANSFER_SNAP_M, budget)
                 if transfer_walk is None:
                     continue
-                if automatic:
-                    from .walk_to_stops import verify_directed_path
-                    if (len(transfer_walk["path"]) < 2 or verify_directed_path(
-                            walk_graph, transfer_walk, change_a, change_b, walk_graph.source_digest()) is not True):
-                        continue
                 transfer = {"facility": facility, "source": source,
                             "from_stop_id": change_a["stop_id"], "to_stop_id": change_b["stop_id"],
                             "from_mode": first_mode, "to_mode": second_mode,
@@ -806,6 +893,13 @@ def plan_multimodal(bus_conn, metro_conn, walk_graph, origin, destination,
     for task in transfer_tasks:
         if not budget.allow():
             break
+        # Direct trips and the first same-stop change were checked above.
+        # On a busy corridor, leave time for the distinct walking-change
+        # branch instead of spending the entire request on similar pairs.
+        if (automatic and walk_graph is not None and
+                time.monotonic() - budget.started >= SEARCH_BUDGET_SECONDS / 2):
+            budget.truncate("remaining_same_stop_pairs_deferred")
+            break
         run_bus_transfer_task(task)
 
     # Best of each available mode first (so a comparison is meaningful), then
@@ -832,12 +926,15 @@ def plan_multimodal(bus_conn, metro_conn, walk_graph, origin, destination,
         selected.extend(j for j in ordered if _signature(j) not in chosen)
     base["journeys"] = sorted(selected[:limit], key=rank)
     base["status"] = "ok" if base["journeys"] else "no_route"
+    if not base["journeys"] and automatic and budget.allow():
+        try:
+            coverage["inactive_calendar"] = _inactive_calendar(connections, depart)
+        except sqlite3.Error:
+            budget.truncate(search_limits.stopped() or "calendar_lookup_unavailable")
     coverage.update(budget.summary())
     if coverage["search_truncated"]:
         base["notes"].append("Search stopped at its work/time budget. Returned options are supported but partial; other routes may exist.")
     if not base["journeys"]:
-        if automatic:
-            coverage["inactive_calendar"] = _inactive_calendar(connections, depart)
         base["reason"] = ("No supported option was found before the search work/time budget; other routes may exist."
                           if coverage["search_truncated"] else
                           (("No direct or exact same-stop bus journey was supported by both the indexed schedule and mapped pedestrian paths in this bounded pilot." if bus_transfers else "No direct bus journey was supported by both the indexed schedule and mapped pedestrian paths in this bounded pilot.") if bus_only else "No direct or one-interchange journey was supported by both the indexed schedule and mapped pedestrian paths in this bounded pilot."))
@@ -850,6 +947,11 @@ def recommendation(result, depart, deadline, allow_transfer, walking_ready):
     rows = result["journeys"]
     for row in rows:
         row["total_elapsed_seconds"] = math.ceil((_instant(row["arrival_window"][1]) - depart).total_seconds())
+        # The point pilot counts only mapped seconds in its legacy field.
+        # Include estimated gap allowances equally across both search passes.
+        if row.get("walks"):
+            row["total_walk_estimated_seconds"] = sum(
+                walk["elapsed_seconds"] - walk["station_access_allowance_seconds"] for walk in row["walks"])
     rows.sort(key=lambda row: (row["total_elapsed_seconds"], row["transfers"],
                                row["total_walk_estimated_seconds"], repr(_signature(row))))
     # Reserve room for genuinely different services before repeating a mode.
@@ -892,7 +994,9 @@ def recommendation(result, depart, deadline, allow_transfer, walking_ready):
             reason = "The local service calendar has no active service for this departure window."
             next_step = "Choose a date covered by the local timetable or refresh the schedule index."
         elif partial and set(coverage.get("truncation_reasons", [])) & {
-                "search_time_budget", "direct_schedule_call_budget", "mapped_walk_call_budget",
+                "search_time_budget", "request_cancelled", "path_proof_incomplete", "graph_visit_cap",
+                "graph_path_cap", "walking_read_failed", "walking_change_unavailable",
+                "calendar_lookup_unavailable", "direct_schedule_call_budget", "mapped_walk_call_budget",
                 "direct_schedule_incomplete", "direct_schedule_unavailable", "bus_change_unavailable",
                 "stop_pair_lookup_unavailable", "interchange_unavailable", "access_sql_cap", "egress_sql_cap"}:
             reason = "Not all stops and scheduled connections could be checked."
@@ -904,7 +1008,7 @@ def recommendation(result, depart, deadline, allow_transfer, walking_ready):
             if not walking_ready:
                 reason = f"No exact eligible stop at {where}. The local walking index is unavailable."
                 next_step = "Choose exact indexed stops or restore the walking index."
-            elif not coverage["point_snapped"][missing[0]]:
+            elif not coverage["point_snapped"].get(missing[0]):
                 reason = f"No walking path at {where}. No eligible mapped node within {_snap_limit(point)} m."
                 next_step = f"Move the {where} pin closer to a mapped street or select an exact stop."
             elif not any(coverage["directional_shortlists"][missing[0]].values()):
@@ -919,7 +1023,9 @@ def recommendation(result, depart, deadline, allow_transfer, walking_ready):
             reason = "No direct trip joined the checked stop IDs in this direction."
             next_step = "Allow changes or choose different indexed stops."
         else:
-            reason = "No eligible scheduled departure or permitted connection confirmed in the next 24 hours."
+            reason = "No eligible scheduled departure or permitted connection was confirmed in the checked windows."
+            if coverage.get("walking_changes"):
+                reason += " Walking changes sample departures within two hours and arrivals within four hours of boarding readiness."
             next_step = "Check the date and departure time or try different stops."
         if coverage.get("direct_walk_status") == "same_node":
             reason += " Both points snap to the same node. No separate walking path can be drawn."

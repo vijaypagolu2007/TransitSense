@@ -10,7 +10,7 @@ from csv import DictReader
 from hashlib import sha256
 from io import BytesIO, TextIOWrapper
 from pathlib import Path
-from . import USER_AGENT
+from . import USER_AGENT, search_limits
 from urllib.request import Request, urlopen
 from zipfile import ZipFile
 import math
@@ -28,6 +28,7 @@ MAX_ZIP = 40 * 1024 * 1024
 MAX_MEMBER = 80 * 1024 * 1024
 MAX_TOTAL = 192 * 1024 * 1024
 BATCH = 2000
+MAX_PROJECTED_TRANSFERS = 100_000
 
 SCHEMA = """
 CREATE TABLE metadata(key TEXT PRIMARY KEY,value TEXT);
@@ -181,7 +182,7 @@ def _add_unique(mapping, key, value, label):
     mapping[key] = value
 
 
-def _catalog(z):
+def _catalog(z, mode):
     names = set(z.namelist())
     version = ""
     if "feed_info.txt" in names:
@@ -216,6 +217,11 @@ def _catalog(z):
     with _rows(z, "routes.txt", ("route_id",)) as rows:
         for row in rows:
             key = _id(row, "route_id")
+            # Keep compatibility with indexes built from older files which
+            # omitted route_type. A supplied type must identify this mode.
+            code = _integer(row.get("route_type"), "route_type")
+            if code is not None and code != {"bus": 3, "metro": 1}[mode]:
+                raise ValueError("GTFS route type conflicts with the selected mode")
             short, long = row.get("route_short_name", ""), row.get("route_long_name", "")
             if not (short or long):
                 raise ValueError(f"Route {key} has no display name")
@@ -338,12 +344,23 @@ def _optional_tables(conn, z, retained, stops, all_trips, all_stops):
                              (trip, start, end, headway, exact))
                 frequency_rows += 1
     if "transfers.txt" in names:
+        # A platform can be inside the clip while its parent is outside.
+        # Preserve rules on the retained children without publishing the
+        # out-of-area station as a stop or a potential boarding point.
+        projected = 0
+        children = {}
+        for sid in sorted(stops):
+            parent = all_stops[sid][4]
+            if parent and parent not in stops and all_stops[sid][5] == 0:
+                children.setdefault(parent, []).append(sid)
         with _rows(z, "transfers.txt", ("from_stop_id", "to_stop_id")) as rows:
             for row in rows:
                 start, end = _id(row, "from_stop_id"), _id(row, "to_stop_id")
                 if start not in all_stops or end not in all_stops:
                     raise ValueError("Transfer row has an unknown stop")
-                if start not in stops or end not in stops:
+                origins = [start] if start in stops else children.get(start)
+                destinations = [end] if end in stops else children.get(end)
+                if not origins or not destinations:
                     continue
                 if any(row.get(k) for k in ("from_route_id", "to_route_id",
                                               "from_trip_id", "to_trip_id")):
@@ -352,8 +369,23 @@ def _optional_tables(conn, z, retained, stops, all_trips, all_stops):
                 seconds = _integer(row.get("min_transfer_time"), "min_transfer_time")
                 if kind == 2 and seconds is None:
                     raise ValueError("Transfer type 2 lacks minimum transfer time")
-                conn.execute("INSERT INTO transfers VALUES(?,?,?,?)", (start, end, kind, seconds))
-                transfer_rows += 1
+                inherited = int(start not in stops) + int(end not in stops)
+                if inherited:
+                    if not projected:
+                        # Only clipped files need this extra annotation. A
+                        # projected parent rule must not override an explicit
+                        # rule for the exact retained platform pair.
+                        conn.execute("ALTER TABLE transfers ADD COLUMN inherited_endpoints "
+                                     "INTEGER NOT NULL DEFAULT 0")
+                    projected += len(origins) * len(destinations)
+                    if projected > MAX_PROJECTED_TRANSFERS:
+                        raise ValueError("Clipped station transfer expansion is too large")
+                if projected:
+                    conn.executemany("INSERT INTO transfers VALUES(?,?,?,?,?)",
+                                     ((a, b, kind, seconds, inherited) for a in origins for b in destinations))
+                else:
+                    conn.execute("INSERT INTO transfers VALUES(?,?,?,?)", (start, end, kind, seconds))
+                transfer_rows += len(origins) * len(destinations)
     return frequency_rows, transfer_rows
 
 
@@ -375,7 +407,7 @@ def build_index(mode: str, db_path, zip_path=None) -> dict:
     try:
         with ZipFile(BytesIO(raw)) as z:
             _check_zip(z)
-            version, all_stops, routes, calendar, exceptions, trips = _catalog(z)
+            version, all_stops, routes, calendar, exceptions, trips = _catalog(z, mode)
             retained, crossing, outside = _scope(z, mode, all_stops, trips)
             route_ids = {trips[tid][1] for tid in retained}
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -442,12 +474,34 @@ def build_index(mode: str, db_path, zip_path=None) -> dict:
                 pass
 
 
+def has_schedule_tables(conn, *, require_service=True):
+    """Validate the schema. Route observations can use an empty timetable."""
+    required = {
+        "routes": "route_id,short_name,long_name",
+        "stops": "stop_id,name,lat,lon,parent_station,location_type",
+        "trips": "trip_id,route_id,service_id,headsign,direction_id",
+        "stop_times": "trip_id,sequence,stop_id,arrival,departure,timepoint,pickup_type,drop_off_type",
+    }
+    optional = {
+        "calendar": "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date",
+        "calendar_dates": "service_id,date,exception_type",
+        "frequencies": "trip_id,start_time,end_time,headway_secs,exact_times",
+        "transfers": "from_stop_id,to_stop_id,transfer_type,min_transfer_time",
+    }
+    for table, columns in {**required, **optional}.items():
+        row = conn.execute(f"SELECT {columns} FROM {table} LIMIT 1").fetchone()
+        if row is None and (table == "routes" or require_service and table in required):
+            return False
+    return True
+
+
 def open_index(db_path) -> sqlite3.Connection:
     """Open a previously built index read-only; never create an empty database."""
     path = Path(db_path).expanduser().resolve()
-    conn = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
+    conn = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=search_limits.read_timeout())
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA query_only=ON")
+    search_limits.configure_read(conn)
     return conn
 
 

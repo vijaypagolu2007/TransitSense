@@ -289,17 +289,69 @@ def compare_places(browser, channel):
             ctx.close()
 
 
+def cancel_lookup(page, service, size, endpoint):
+    """Abort a real in-flight loopback request, then allow a normal retry."""
+    from threading import Event
+    received, release = Event(), Event()
+    dispatch = service.dispatch
+
+    def hold(action, payload):
+        if action == endpoint:
+            received.set()
+            if not release.wait(15):
+                raise AssertionError("Cancel did not return control to the page")
+        return dispatch(action, payload)
+
+    with patch.object(service, "dispatch", hold):
+        try:
+            with page.expect_request("**/api/" + endpoint) as pending:
+                if endpoint == "nearby":
+                    page.locator("#stop-board-panel > summary").click()
+                    page.locator("#stop-board-pin").click()
+                    page.locator("#map").press("Enter")
+                else:
+                    page.locator("#check-button").click()
+            assert pending.value.headers.get("x-transitsense-cancel-on-close") == "1"
+            assert received.wait(5)
+            target(page, "#cancel-search", str(size))
+            if size[0] == 375:
+                page.locator("#cancel-search").tap()
+            else:
+                page.locator("#cancel-search").focus()
+                page.keyboard.press("Escape")
+            page.wait_for_function("""() => document.getElementById('cancel-search').hidden &&
+                !document.getElementById('check-button').disabled &&
+                document.getElementById('global-status').textContent === 'Search cancelled.' """)
+            retry = "#stop-board-pin" if endpoint == "nearby" else "#check-button"
+            assert page.locator(retry).evaluate("e=>e===document.activeElement")
+            if endpoint == "nearby":
+                assert "Search cancelled" in page.locator("#stop-board-results").inner_text()
+                assert not page.locator("#stop-board-results .stop-choice").count()
+                page.locator("#stop-board-panel > summary").click()
+            assert page.locator("#journey-sheet").is_hidden()
+            assert page.locator("#global-error").is_hidden()
+        finally:
+            release.set()
+
+
 def check_pin_journeys(browser, channel, size):
     """Exercise Automatic with real map clicks, fictional bus shapes and no metro."""
+    from contextlib import closing
+    import sqlite3
     from test_v11_walk_multimodal import point
     from test_v70_point_api import fixture
     from verify_browser import select_pin, start_page, wait_action
 
     with fixture() as (svc, calls), server_context(svc) as origin:
+        # The fixture is temporary. Real schedule files stay read-only.
+        with closing(sqlite3.connect(svc.index_dir / "bus.sqlite3")) as db, db:
+            db.execute("UPDATE stop_times SET timepoint=0 WHERE sequence=1")
         ctx, page, traffic, external, errors = start_page(browser, origin, size, has_touch=size[0] <= 375)
         try:
             select_pin(page, "origin", point(0, 0))
             select_pin(page, "destination", point(42, 0))
+            cancel_lookup(page, svc, size, "nearby")
+            cancel_lookup(page, svc, size, "recommend")
             if size[0] == 375:
                 # Reproduce a tab being hidden after submission. Keep the
                 # genuine local response and all request scope checks intact.
@@ -325,6 +377,7 @@ def check_pin_journeys(browser, channel, size):
                 }""")
             summary = page.locator("#journey-summary").text_content()
             assert summary.count("Walk ·") == 2 and "km" in summary and "min total" in summary, summary
+            assert "Approx." in summary and "approximate timetable" in page.locator("#schedule-output").text_content()
             no_overflow(page, channel + " two pin journey")
             page.locator("#toggle-search").click()
             page.locator("#destination-query").fill("B0")
@@ -340,7 +393,8 @@ def check_pin_journeys(browser, channel, size):
                 assert page.locator("#journey-title").inner_text() == "Walk only"
                 assert "Board Bus" not in page.locator("#journey-summary").inner_text()
                 no_overflow(page, channel + " direct walk")
-            assert traffic.count(("POST", "/api/recommend")) == 3
+            assert traffic.count(("POST", "/api/nearby")) == 1
+            assert traffic.count(("POST", "/api/recommend")) == 4
             assert not any((external, errors, calls, svc.memory_db.exists())), (external, errors, calls)
             print("PASS", channel, size, "mapped access, scheduled bus shape, egress and two-way direct walk", flush=True)
         finally:

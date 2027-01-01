@@ -14,7 +14,14 @@ import re
 import sqlite3
 from datetime import datetime
 from contextlib import closing
+from functools import cached_property
 from pathlib import Path
+from threading import local
+from . import search_limits
+
+
+class _WalkLimit(Exception):
+    """A work limit or interrupted read is not a graph disconnection."""
 
 FORMAT="1"
 BBOX=(78.2,17.2,78.7,17.7)
@@ -58,7 +65,9 @@ def distance_m(a,b):
 def _permission(tags):
     """A specific pedestrian permission takes precedence over generic access."""
     if any(tags.get(k) for k in ("access:conditional","foot:conditional","foot:forward:conditional",
-                                  "foot:backward:conditional","oneway:foot:conditional")):
+                                  "foot:backward:conditional","oneway:foot:conditional",
+                                  "access:forward:conditional","access:backward:conditional",
+                                  "conveying:conditional")):
         return False
     foot=tags.get("foot")
     if foot:
@@ -109,8 +118,16 @@ def way_policy(tags):
         return None
     if highway in ("service","road","track") and tags.get("service") in ("driveway","parking_aisle") and not explicit:
         return None
-    fwd=tags.get("foot:forward") in (None,"",*POSITIVE)
-    rev=tags.get("foot:backward") in (None,"",*POSITIVE)
+    def permitted(direction):
+        # A foot-specific direction wins over generic access. Never use an
+        # unknown value as implicit permission to travel in that direction.
+        value = tags.get("foot:"+direction) or tags.get("foot") or tags.get("access:"+direction)
+        return not value or value in POSITIVE
+    fwd, rev = permitted("forward"), permitted("backward")
+    conveying = tags.get("conveying")
+    if conveying == "forward":rev=False
+    elif conveying == "backward":fwd=False
+    elif conveying not in (None,"","no"):return None
     one=tags.get("oneway:foot")
     if one in ("yes","1","true"):rev=False
     elif one in ("-1","reverse"):fwd=False
@@ -165,6 +182,8 @@ def _base_metadata():
 
 
 def _valid_metadata(meta):
+    if meta.get("direction_policy", "1") not in ("1","2"):
+        return False
     fixed=_base_metadata()
     if any(meta.get(k)!=v for k,v in fixed.items() if k not in ("snapshot","sha256")):
         return False
@@ -187,6 +206,7 @@ def _valid_metadata(meta):
 
 def _finish_graph(conn,writer,metadata):
     writer.flush()
+    metadata = {**metadata, "direction_policy": "2"}
     conn.executemany("INSERT INTO metadata VALUES (?,?)", metadata.items())
     conn.execute("CREATE INDEX nodes_snap_lat ON nodes(snap,lat,lon)")
     counts={"nodes":conn.execute("SELECT count(*) FROM nodes").fetchone()[0],
@@ -212,6 +232,14 @@ def _build_graph_from_records(nodes,ways,target,metadata=None):
 
 class WalkingGraph:
     """Read-only graph instance; no current position or route history persisted."""
+    direction_policy = None
+
+    @cached_property
+    def _request(self):
+        # Alternate read-only graph backends can supply their own _open()
+        # without initializing a filesystem path or sharing diagnostics.
+        return local()
+
     def __init__(self,graph_dir=None):
         self.graph_dir=Path(graph_dir if graph_dir is not None else os.environ.get("TRANSITSENSE_WALK_DIR",".transitsense/walk")).expanduser()
         self.path=self.graph_dir/"walk.sqlite3"
@@ -223,9 +251,14 @@ class WalkingGraph:
                     return
                 conn.execute("SELECT id,lat,lon,snap FROM nodes LIMIT 1").fetchone()
                 conn.execute("SELECT src,dst,length_m FROM edges LIMIT 1").fetchone()
+                self.direction_policy = meta.get("direction_policy", "1")
                 self.available=True
         except (sqlite3.Error,OSError,ValueError):
             pass
+
+    @property
+    def last_limit(self):
+        return getattr(self._request, "limit", None)
 
     def source_digest(self):
         """Return only the digest of the currently validated read-only source."""
@@ -237,7 +270,7 @@ class WalkingGraph:
 
     def _open(self):
         if not self.path.is_file():raise OSError("Walking sidecar unavailable")
-        conn=sqlite3.connect(self.path.resolve().as_uri()+"?mode=ro",uri=True)
+        conn=sqlite3.connect(self.path.resolve().as_uri()+"?mode=ro",uri=True,timeout=search_limits.read_timeout())
         conn.execute("PRAGMA query_only=ON")
         # A path search reads many adjacency lists. Hold one read snapshot
         # until closing instead of reacquiring SQLite's lock for every node.
@@ -271,12 +304,16 @@ class WalkingGraph:
             if cost!=best.get(node):continue
             if cost>budget:return None
             visited+=1
-            if visited>MAX_VISITED:return None
+            if visited>MAX_VISITED:
+                raise _WalkLimit("graph_visit_cap")
+            if visited % 128 == 1 and search_limits.stopped():
+                raise _WalkLimit(search_limits.stopped())
             if node==target:
                 result=[node]
                 while node!=source:
                     node=parents[node];result.append(node)
-                    if len(result)>MAX_PATH_POINTS:return None
+                    if len(result)>MAX_PATH_POINTS:
+                        raise _WalkLimit("graph_path_cap")
                 result.reverse()
                 return cost,[{"lat":coords[n][0],"lon":coords[n][1]} for n in result]
             for nid,length,lat,lon in conn.execute(
@@ -294,6 +331,7 @@ class WalkingGraph:
         return None
 
     def route(self,origin,destination,max_distance_m=2000,max_snap_m=MAX_SNAP_M):
+        self._request.limit = None
         if not self.available or not isinstance(origin,dict) or not isinstance(destination,dict):
             return None
         a=(origin.get("lat"),origin.get("lon"));b=(destination.get("lat"),destination.get("lon"))
@@ -318,5 +356,9 @@ class WalkingGraph:
                         "evidence":{"source":SOURCE,"snapshot":meta["snapshot"],"sha256":meta["sha256"],"snapshot_basis":meta.get("snapshot_basis","server_last_modified"),"retrieved_at":meta.get("retrieved_at"),"attribution":ATTRIBUTION,
                                     "license_url":LICENSE_URL,"walking_speed_mps":WALK_MPS},
                         "note":NOTE}
+        except _WalkLimit as exc:
+            self._request.limit = str(exc)
+            return None
         except (sqlite3.Error,OSError,ValueError,TypeError,OverflowError):
+            self._request.limit = "walking_read_failed"
             return None

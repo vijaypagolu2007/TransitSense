@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.3 · Routing reliability (proposed)
+
+- Preserve chosen platform identities and compare access, transfer and egress times consistently, including unverified endpoint allowances.
+- Prioritize possible connections in crowded areas and skip impossible walking changes before spending a graph search.
+- Keep usable bus options when optional data is unavailable. Report incomplete graph searches, share a time limit across Automatic passes and support cancelling an in-progress lookup.
+- Mark approximate timetable times in the journey display. On new imports, validate supported route types, honor directional pedestrian restrictions and retain applicable transfer rules from clipped parent stations.
+- Add a reproducible, local-only evaluation against independently checked timetables and walking edges. The comparison covers a bounded sample with no metro service data or observed arrival measurements.
+
 ## 1.0.2 · Nearby bus stops and map-pin journeys
 
 - Removed manual latitude and longitude entry from Advanced. Place search, map pins and keyboard selection remain available.

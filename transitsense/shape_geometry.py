@@ -16,7 +16,7 @@ from contextlib import closing
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
-from . import USER_AGENT
+from . import USER_AGENT, search_limits
 from urllib.request import Request, urlopen
 from zipfile import ZipFile
 
@@ -28,6 +28,9 @@ FORMAT = "1"
 MAX_VERTICES = 12_000
 MAX_TRIP_STOPS = 256
 TOLERANCE_M = 100.0
+# Total additional wall time for optional matched shapes on already ranked
+# journeys, shared across all legs. Never used for routing or SQLite waits.
+OUTPUT_GRACE_SECONDS = .5
 NOTE = ("Source GTFS scheduled shape, clipped along the published polyline to the indexed ordered stops; "
         "not a surveyed road/track guarantee, walking directions, current detour, or live position.")
 _SOURCES = {"bus": BUS_STATIC, "metro": METRO_STATIC}
@@ -189,9 +192,20 @@ def _alignment(shape, stops):
         return None
     candidates = []
     for k, (lat, lon) in enumerate(stops):
+        if search_limits.shapes_stopped():
+            return None
         px, py = _local_xy(lat, lon, rlat, rlon)
+        # A segment wholly outside one side of the tolerance square cannot
+        # have an eligible projection. Keep crossings even if both ends lie
+        # outside. Only the exact projection below decides eligibility.
+        radius = TOLERANCE_M + 1e-7
+        left, right = px - radius, px + radius
+        low, high = py - radius, py + radius
         opts = []
         for i, (a,b) in enumerate(zip(xy, xy[1:])):
+            if ((a[0] < left and b[0] < left) or (a[0] > right and b[0] > right)
+                    or (a[1] < low and b[1] < low) or (a[1] > high and b[1] > high)):
+                continue
             dx,dy = b[0]-a[0], b[1]-a[1]
             norm = dx*dx+dy*dy
             if norm < 1e-12:
@@ -215,6 +229,8 @@ def _alignment(shape, stops):
     costs = [v[1]**2 for v in candidates[0]]
     parents = []
     for k in range(1,len(candidates)):
+        if search_limits.shapes_stopped():
+            return None
         prev = candidates[k-1]
         x0,y0 = _local_xy(*stops[k-1],rlat,rlon)
         x1,y1 = _local_xy(*stops[k],rlat,rlon)
@@ -270,6 +286,7 @@ def _clip(shape, begin, end):
 
 def load_shape_geometry(conn, leg, schematic, shape_dir):
     """Return GTFS geometry only with matching static evidence and exact stops."""
+    path = None
     try:
         # Require caller's schematic to be the authentic indexed exact leg.
         if not schematic or schematic != leg_geometry(conn,leg):
@@ -279,9 +296,10 @@ def load_shape_geometry(conn, leg, schematic, shape_dir):
         if mode not in _SOURCES or not meta.get("sha256"):
             return None
         path=(Path(shape_dir).expanduser()/(mode+"-shapes.sqlite3")).resolve()
-        if not path.is_file():
+        if search_limits.skip_shapes(path) or not path.is_file():
             return None
-        with closing(sqlite3.connect(path.as_uri()+"?mode=ro",uri=True)) as db:
+        with closing(sqlite3.connect(path.as_uri()+"?mode=ro", uri=True,
+                                     timeout=search_limits.read_timeout())) as db:
             db.execute("PRAGMA query_only=ON")
             recorded=_metadata(db)
             if (recorded.get("format")!=FORMAT or recorded.get("publisher_source")!=_SOURCES[mode]
@@ -323,5 +341,9 @@ def load_shape_geometry(conn, leg, schematic, shape_dir):
                             "sha256":meta["sha256"],"max_stop_alignment_m":round(max(v[1] for v in aligned),2),
                             "alignment_scope":"complete_ordered_trip","publisher_source":_SOURCES[mode],
                             "archive_source":archive_source}}
+    except sqlite3.OperationalError:
+        if path is not None:
+            search_limits.skip_shapes(path, failed=True)
+        return None
     except (OSError, sqlite3.Error, ValueError, TypeError, IndexError, KeyError, OverflowError):
         return None

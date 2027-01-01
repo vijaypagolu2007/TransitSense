@@ -50,14 +50,18 @@ def plan(conn,graph,origin_id,transfer_from_id,transfer_to_id,destination_id,dep
         rule=transfer_rule(conn,a,b)
         if rule is None:return answer('no_route',reason='An applicable indexed transfer rule prohibits or cannot establish this stop change.')
         raw=graph.route(a,b,max_distance_m=MAX_WALK_M,max_snap_m=MAX_SNAP_M)
-        walk=validate_path(raw,a,b,digest)
-        if walk is None or walk['mapped_distance_m']+walk['origin_snap_m']+walk['destination_snap_m']>MAX_WALK_M:
+        walk=validate_path(raw,a,b,digest,maximum=MAX_WALK_M)
+        if walk is None and getattr(graph, "last_limit", None):
+            coverage['search_truncated']=True
+            return answer('partial_no_option',reason='Walking search reached a work or source limit. Retry the transfer.')
+        if walk is None:
             if _digest(graph)!=digest:return answer('unavailable',reason='Walking source changed; no result is reused.')
             return answer('unsupported_walk',reason='No supported mapped walking path within the 600 m / 30 m snap limits was found.')
         coords=[(p['lat'],p['lon']) for p in walk['path']]
         exact=math.fsum(walking.distance_m(p,q) for p,q in zip(coords,coords[1:]))
         exact+=walking.distance_m((a['lat'],a['lon']),coords[0])+walking.distance_m(coords[-1],(b['lat'],b['lon']))
         if exact>MAX_WALK_M:return answer('unsupported_walk',reason='Mapped path and endpoint offsets exceed the walking transfer bound.')
+        walk["graph_elapsed_seconds"] = max(raw["estimated_seconds"], math.ceil(exact / walking.WALK_MPS))
         verified=verify_directed_path(graph,walk,a,b,digest)
         if _digest(graph)!=digest:return answer('unavailable',reason='Walking source changed; no result is reused.')
         if verified is None:

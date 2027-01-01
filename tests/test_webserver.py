@@ -109,6 +109,39 @@ class WebServerTests(unittest.TestCase):
         self.assertEqual((len(self.stub.calls),self.stub.state_calls),before)
         self.assertNotIn(SECRET.encode(),body)
 
+    def test_browser_disconnect_cancels_only_opted_in_searches(self):
+        from transitsense import search_limits
+        entered, closed, finished = (threading.Event() for _ in range(3))
+        observed = []
+        original = self.stub.dispatch
+
+        def check(action, payload):
+            with search_limits.search(2) as window:
+                entered.set()
+                closed.wait(2)
+                observed.append(window.stopped())
+            finished.set()
+            return original(action, payload)
+
+        self.stub.dispatch = check
+        for action, opt_in, expected in (("recommend", True, "request_cancelled"),
+                                         ("nearby", True, "request_cancelled"),
+                                         ("recommend", False, None), ("save", True, None)):
+            with self.subTest(action=action, opt_in=opt_in):
+                entered.clear()
+                closed.clear()
+                finished.clear()
+                headers = {"X-TransitSense-Token": self.token, "Content-Type": "application/json"}
+                if opt_in:
+                    headers["X-TransitSense-Cancel-On-Close"] = "1"
+                with closing(http.client.HTTPConnection("127.0.0.1", self.port, timeout=3)) as client:
+                    client.request("POST", "/api/"+action, body=b"{}", headers=headers)
+                    self.assertTrue(entered.wait(2))
+                closed.set()
+                self.assertTrue(finished.wait(3))
+                self.assertEqual(observed[-1], expected)
+                self.assertEqual(self.api("GET", "/api/state")[0], 200)
+
     def test_loopback_binding_and_local_assets(self):
         self.assertEqual(self.host,'127.0.0.1')
         for path,content_type in (('/','text/html'),('/index.html','text/html'),('/style.css','text/css'),('/app.js','javascript')):

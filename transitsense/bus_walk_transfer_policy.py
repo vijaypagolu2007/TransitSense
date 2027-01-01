@@ -107,32 +107,50 @@ def transfer_rule(conn,from_stop,to_stop):
             else:minimum=max(minimum,seconds)
         return {'explicit_min_seconds':minimum,'basis':'gtfs_stricter_or_walk_assumed' if rows else 'walk_assumed_buffer'}
     except (sqlite3.Error,AttributeError,TypeError,ValueError,OverflowError):return None
-def _requirements(walk,rule):
+def _requirements(walk,rule,stops=None):
     if not isinstance(walk,dict) or walk.get('type')!='osm_pedestrian_path' or not isinstance(rule,dict):return None
     vals=[walk.get(k) for k in ('mapped_distance_m','mapped_walk_seconds','origin_snap_m','destination_snap_m')]
     if any(type(v) is not int or v<0 for v in vals):return None
     dist,seconds,a,b=vals
-    if dist<=0 or seconds!=math.ceil(dist/walking.WALK_MPS) or max(a,b)>MAX_SNAP_M or dist+a+b>MAX_TRANSFER_M:return None
+    if dist<=0 or seconds!=math.ceil(dist/walking.WALK_MPS) or max(a,b)>MAX_SNAP_M:return None
     path=walk.get('path');ev=walk.get('evidence')
     if not isinstance(path,list) or not 2<=len(path)<=walking.MAX_PATH_POINTS or any(not isinstance(p,dict) or set(p)!={'lat','lon'} or not inside_bbox(p['lat'],p['lon']) for p in path):return None
     segments=[walking.distance_m((x['lat'],x['lon']),(y['lat'],y['lon'])) for x,y in zip(path,path[1:])]
-    if any(x<=0 or x>5000 for x in segments) or abs(math.fsum(segments)-dist)>.51+.02*len(segments):return None
+    metres = math.fsum(segments)
+    if any(x<=0 or x>5000 for x in segments) or abs(metres-dist)>.51+.02*len(segments):return None
+    # The graph timed one unrounded path plus both endpoint offsets.
+    # Rounding all three distances first can remove a second of the buffer.
+    low, high = max(0, a-.51)+max(0, b-.51), a+b+1.02
+    if stops is not None:
+        start, end = stops
+        x = walking.distance_m((start["lat"], start["lon"]), (path[0]["lat"], path[0]["lon"]))
+        y = walking.distance_m((path[-1]["lat"], path[-1]["lon"]), (end["lat"], end["lon"]))
+        if max(x,y)>MAX_SNAP_M or abs(x-a)>.51 or abs(y-b)>.51:return None
+        low = high = x+y
+    if metres+low>MAX_TRANSFER_M+1e-6:return None
+    floor = math.ceil((metres+low-1e-6)/walking.WALK_MPS)
+    ceiling = math.ceil((metres+.02*len(segments)+high+1e-6)/walking.WALK_MPS)
+    graph_seconds = walk.get("graph_elapsed_seconds")
+    if graph_seconds is None:
+        # Older standalone policy inputs only carry rounded offsets.
+        graph_seconds = math.ceil((metres+high)/walking.WALK_MPS)
+    if type(graph_seconds) is not int or not floor <= graph_seconds <= ceiling:return None
     if not isinstance(ev,dict) or ev.get('source')!=walking.SOURCE or ev.get('attribution')!=walking.ATTRIBUTION or ev.get('license_url')!=walking.LICENSE_URL:return None
     digest,snapshot=ev.get('sha256'),ev.get('snapshot')
     if not isinstance(digest,str) or not re.fullmatch('[0-9a-f]{64}',digest) or not isinstance(snapshot,str) or not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z',snapshot):return None
     if digest==walking.SOURCE_SHA256 and snapshot!=walking.SNAPSHOT:return None
     minimum,basis=rule.get('explicit_min_seconds'),rule.get('basis')
     if type(minimum) is not int or minimum<0 or basis not in _BASES or (basis=='walk_assumed_buffer' and minimum!=0):return None
-    gap=math.ceil((a+b+1)/walking.WALK_MPS)
+    gap=max(math.ceil((a+b+1)/walking.WALK_MPS),graph_seconds-seconds)
     return {'mapped_walk_seconds':seconds,'assumed_gap_seconds':gap,'buffer_seconds':BUFFER_SECONDS,'explicit_min_seconds':minimum,'min_total_seconds':max(seconds+gap+BUFFER_SECONDS,minimum),'basis':basis}
 def required_transfer_seconds(walk,rule):
     try:
         req=_requirements(walk,rule)
         return req['min_total_seconds'] if req is not None else None
     except (TypeError,ValueError,OverflowError,KeyError):return None
-def transfer_timing(walk,rule,first_arrival,second_departure):
+def transfer_timing(walk,rule,first_arrival,second_departure,*,stops=None):
     try:
-        req=_requirements(walk,rule);a,b=_moment(first_arrival),_moment(second_departure)
+        req=_requirements(walk,rule,stops);a,b=_moment(first_arrival),_moment(second_departure)
         if req is None or a is None or b is None:return None
         total=(b-a).total_seconds()
         if not total.is_integer() or total<req['min_total_seconds']:return None
