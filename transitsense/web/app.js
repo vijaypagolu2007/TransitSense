@@ -134,6 +134,10 @@ async function api(endpoint, payload, options={}) {
   const init = {method: payload === undefined ? "GET" : "POST",
     headers:{"X-TransitSense-Token":token,"Accept":"application/json"},
     cache:"no-store",credentials:"same-origin",...(options.keepalive?{keepalive:true}:{})};
+  if(options.signal){
+    init.signal=options.signal;
+    init.headers["X-TransitSense-Cancel-On-Close"]="1";
+  }
   if (payload!==undefined) {
     init.headers["Content-Type"]="application/json";
     init.body=JSON.stringify(payload);
@@ -146,6 +150,36 @@ async function api(endpoint, payload, options={}) {
   if (!data || typeof data!=="object" || Array.isArray(data)) throw new Error("Unexpected local service response.");
   return data;
 }
+// Keep cancellation scoped to read-only local searches. A hidden tab can
+// still receive an Automatic result, while navigation abandons the request.
+let activeSearch=null, userCancel=null;
+function cancelSearch(endpoint){
+  if(activeSearch&&(!endpoint||activeSearch.endpoint===endpoint))activeSearch.controller.abort();
+}
+async function readSearch(endpoint,payload){
+  if(typeof AbortController!=="function")return api(endpoint,payload);
+  const controller=new AbortController(),cancel=$("cancel-search");
+  activeSearch={controller,endpoint};
+  $("check-button").hidden=true;
+  cancel.hidden=false;
+  try{
+    const data=await api(endpoint,payload,{signal:controller.signal});
+    return controller.signal.aborted?null:data;
+  }catch(error){
+    if(controller.signal.aborted)return null;
+    throw error;
+  }finally{
+    activeSearch=null;
+    cancel.hidden=true;
+    $("check-button").hidden=false;
+  }
+}
+function stopActiveSearch(){
+  if(!activeSearch)return;
+  userCancel={ticket:focusTicket(),retry:activeSearch.endpoint==="nearby"?"stop-board-pin":"check-button"};
+  cancelSearch();
+}
+$("cancel-search").addEventListener("click",stopActiveSearch);
 // Async actions may disable their trigger and lose browser focus. Track user
 // interaction, not just BODY focus, so a delayed answer cannot move someone
 // who has navigated, clicked elsewhere or continued using the keyboard.
@@ -158,11 +192,15 @@ async function run(label, work, resultFocus=null) {
   if (app.busy) return;
   runFocus=focusTicket();const ticket=runFocus;let success=false;
   app.busy=true; updateControls(); notify(label);
-  try { await work(); success=true;notify(""); }
+  try { await work(); success=true;notify(userCancel&&app.page==="live"?"Search cancelled.":""); }
   catch(e) { notify(e instanceof Error?e.message:"Unable to complete the request.",true); }
   finally {
     app.busy=false; updateControls();runFocus=null;
-    if(ownsFocus(ticket)){
+    const cancelled=userCancel;userCancel=null;
+    if(cancelled){
+      const retry=$(cancelled.retry);
+      if(ownsFocus(cancelled.ticket)&&!retry.disabled&&retry.getClientRects().length)retry.focus();
+    }else if(ownsFocus(ticket)){
       const target=success&&resultFocus?resultFocus():ticket.trigger;
       if(target&&!target.disabled&&target.isConnected!==false&&target.getClientRects?.().length)target.focus?.();
     }
@@ -250,6 +288,10 @@ function scheduleCards(parent, journeys, selected, deadlineExcluded, synthetic=f
 function showSchedule(data) {
   const el=output("schedule-output");scheduleCards(el,list(data.journeys),data.selected,data.deadline_excluded);
   const mode=data.commute?.mode||selectedMode();
+  if(!list(data.journeys).some(j=>j.evidence?.pinned_schedule===true)){
+    add(el,"p","Local GTFS timetable. Check the original source and service date.","tiny muted");
+    return;
+  }
   const credit=add(el,"p",mode==="bus"?"Contains data provided by TGSRTC · community-maintained schedule via ":"Community metro schedule via ","tiny muted");
   const link=add(credit,"a","reclaim.city");link.href="https://github.com/reclaimchennai/India_GTFS/blob/main/telangana/README.md";link.target="_blank";link.rel="noopener noreferrer";
   if(mode==="metro")add(credit,"span"," · OpenStreetMap contributors");
@@ -1235,7 +1277,7 @@ function collapseForMap(){
 }
 function setPage(page){
   if(!["live","saved","agent"].includes(page))return;
-  if(app.page!==page)pointStressGeneration++;
+  if(app.page!==page){pointStressGeneration++;cancelSearch();}
   if(app.page!==page&&app.page==="live"&&isAutoPoint())clearSearch();
   if(page!=="live"&&app.pickSide)cancelPick();
   app.page=page;
@@ -1347,6 +1389,7 @@ function updateSummary(){
 }
 function clearSearch(){pointCatalogGeneration++;clear("search-results");$("search-results").hidden=true;MAP?.setAccessPreview?.(null);}
 function resetLiveScope(){
+  cancelSearch("recommend");
   app.scopeVersion++;
   if(app.live)stopLive("Live buses stopped when the journey selection changed. Start again for the selected bus route.");
   else if(!$("live-info").hidden)clearLivePanel();
@@ -1405,6 +1448,7 @@ function clearBoardPath(drop=true){
   $("stop-board-walk").hidden=!boardWalkData;updateControls();
 }
 function clearBoardWalkScope(){
+  cancelSearch("nearby");
   const interrupted=boardSearchOrigin&&document.hidden&&$("stop-board-panel").open;
   clearBoardLive();boardGeneration++;boardSearchOrigin=null;clearBoardPath();
   if(!boardStop){
@@ -1412,9 +1456,11 @@ function clearBoardWalkScope(){
     if(interrupted)add(root,"p","The tab was hidden. Pick a map point again to check nearby stops.","small muted");
   }
 }
-function clearStopBoard(){if(walkTransfer.mapActive)clearWalkTransferResults();boardGeneration++;clearBoardExpiry();boardLive=false;boardStop=null;boardSearchOrigin=null;clearBoardPath();clear("stop-board-results");clear("stop-board-output");$("stop-board-selection").hidden=true;MAP?.setBoardStop?.(null);updateControls();}
+function clearStopBoard(){cancelSearch("nearby");if(walkTransfer.mapActive)clearWalkTransferResults();boardGeneration++;clearBoardExpiry();boardLive=false;boardStop=null;boardSearchOrigin=null;clearBoardPath();clear("stop-board-results");clear("stop-board-output");$("stop-board-selection").hidden=true;MAP?.setBoardStop?.(null);updateControls();}
 function boardPoint(p){return p&&Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180?{lat:p.lat,lon:p.lon,name:txt(p.name,"Map point")}:null;}
-function boardWalkValid(w){return w?.type==="osm_pedestrian_path"&&Array.isArray(w.path)&&w.path.length>=2&&w.path.length<=4096&&w.path.every(boardPoint)&&w.mapped_distance_m>0&&w.mapped_walk_seconds>0&&w.origin_snap_m<=60&&w.destination_snap_m<=30&&w.mapped_distance_m+w.origin_snap_m+w.destination_snap_m<=1800&&["mapped_distance_m","mapped_walk_seconds","origin_snap_m","destination_snap_m"].every(k=>Number.isFinite(w[k])&&w[k]>=0);}
+// The service checks the unrounded 1,800 m total. Rounded display
+// components can add to 1,801 m even for a path just inside the boundary.
+function boardWalkValid(w){return w?.type==="osm_pedestrian_path"&&Array.isArray(w.path)&&w.path.length>=2&&w.path.length<=4096&&w.path.every(boardPoint)&&w.mapped_distance_m>0&&w.mapped_walk_seconds>0&&w.origin_snap_m<=60&&w.destination_snap_m<=30&&w.mapped_distance_m+w.origin_snap_m+w.destination_snap_m<=1801&&["mapped_distance_m","mapped_walk_seconds","origin_snap_m","destination_snap_m"].every(k=>Number.isFinite(w[k])&&w[k]>=0);}
 function walkBoardText(w){return Math.round(w.mapped_distance_m)+" m mapped walk · "+Math.ceil(w.mapped_walk_seconds/60)+" min estimated";}
 function walkGapText(w){return "Unverified end gaps: "+Math.round(w.origin_snap_m)+" m from pin; "+Math.round(w.destination_snap_m)+" m to bus stop. Gaps excluded from distance and time; entrance/accessibility/service unverified.";}
 function activateBoardWalk(focus=true){
@@ -1480,7 +1526,12 @@ async function findBoardNearby(point){
   root.scrollIntoView?.({block:"nearest"});
   let data;
   try{
-    data=await api("nearby",{mode:"bus",lat:origin.lat,lon:origin.lon,limit:10,include_walk:true});
+    data=await readSearch("nearby",{mode:"bus",lat:origin.lat,lon:origin.lon,limit:10,include_walk:true});
+    if(!data){
+      if(boardGeneration===generation&&boardSearchOrigin===origin)
+        add(clear("stop-board-results"),"p","Search cancelled. Choose another map point to retry.","empty");
+      return;
+    }
     if(data.mode!=="bus"||data.lat!==origin.lat||data.lon!==origin.lon||data.radius_m!==1800)
       throw new Error("The result did not match the pin. Select your point again.");
   }catch(e){
@@ -2070,7 +2121,8 @@ function multiTransitCard(parent,leg){
   const el=add(parent,"div",null,"multimodal-step");el.dataset.mode=leg.mode==="metro"?"metro":"bus";
   add(el,"strong",transitModeLabel(leg),"multimodal-mode");
   const minutes=rideMinutes(leg),distance=rideDistance(leg);
-  add(el,"p",[minutes===null?null:minutes+" min scheduled",distance?distance+" along the published shape":"Route distance unavailable"].filter(Boolean).join(" · "),"small muted");
+  const timing=leg.timing_basis==="schedule_approximate"?" min · approximate timetable":" min scheduled";
+  add(el,"p",[minutes===null?null:minutes+timing,distance?distance+" along the published shape":"Route distance unavailable"].filter(Boolean).join(" · "),"small muted");
   if(leg.route_name)add(el,"p",leg.route_name,"route-name");
   stopTimeline(el,[[txt(leg.from_stop_name,txt(leg.from_stop_id,"Origin stop")),"Depart · "+scheduleTime(leg.departure,leg.departure_window)],
     [txt(leg.to_stop_name,txt(leg.to_stop_id,"Destination stop")),"Arrive · "+scheduleTime(leg.arrival,leg.arrival_window)]]);
@@ -2109,7 +2161,10 @@ function showMultiOptionMap(journey,index,selected){
   add(root,"p",elapsed+"Estimated arrival · "+pointArrivalText(journey),"summary-estimate");
   if(recommending()){
     const first=journey.legs[0];
-    if(first)add(root,"p","Board "+transitModeLabel(first)+" · "+scheduleTime(first.departure,first.departure_window),"summary-boarding");
+    if(first){
+      const timing=first.timing_basis==="schedule_approximate"?"Approx. ":"";
+      add(root,"p","Board "+transitModeLabel(first)+" · "+timing+scheduleTime(first.departure,first.departure_window),"summary-boarding");
+    }
     if(ranking.recommended===null)add(root,"p",app.lastCheck.decision.reason,"small muted");
   }
   showJourneyContext(root,journey);
@@ -2161,7 +2216,10 @@ function showMultiSchedule(result){
   for(const mode of ["bus","metro"]){
     const info=obj(result.evidence?.[mode]);if(info.source)sourceLinks(el,[info.source]);
   }
-  const credit=add(el,"p","Schedule data: TGSRTC / metro via reclaim.city. Pedestrian geometry: OpenStreetMap contributors.","tiny muted");
+  const source=["bus","metro"].filter(m=>result.evidence?.[m]?.pinned_schedule===true)
+    .map(m=>m==="bus"?"TGSRTC":"community metro");
+  const schedule=source.length?source.join(" / ")+" via reclaim.city. ":"Local GTFS timetable. ";
+  add(el,"p",schedule+"Pedestrian geometry © OpenStreetMap contributors.","tiny muted");
 }
 function multimodalResult(result,sent){
   $("journey-choices").hidden=true;
@@ -2248,7 +2306,9 @@ async function check(remember=false,forceLive=false,stress=false){
   if(remember&&(!canRemember()||!["check","check-point-commute"].includes(req.endpoint)))throw new Error(isMultimodal()?"Run a saved point commute check first.":"Run an eligible fresh saved direct-bus check first.");
   if(remember)req.payload.remember=true;
   const previous=app.lastCheck,scopeVersion=app.scopeVersion,stressGeneration=pointStressGeneration;
-  try{const result=await api(req.endpoint,stress?{...req.payload,stress:true}:req.payload);
+  try{const result=req.endpoint==="recommend"?await readSearch(req.endpoint,req.payload):
+      await api(req.endpoint,stress?{...req.payload,stress:true}:req.payload);
+    if(!result)return;
     if(req.endpoint==="check-point-commute"&&result.point_commute&&((result.point_commute.revision&&app.activeSaved?.revision&&result.point_commute.revision!==app.activeSaved.revision)||!profilePointMatch(result.point_commute))){
       throw new Error("The saved point commute changed. Reopen it from Saved before checking again.");
     }
@@ -2658,7 +2718,8 @@ $("cancel-pick").addEventListener("click",cancelPick);
 $("pick-point").addEventListener("click",()=>setPickSide(app.activeSide));
 document.addEventListener("keydown",event=>{
   if(event.key!=="Escape"||$("chat-dialog").open||$("settings-dialog").open||app.page!=="live")return;
-  if(app.pickSide)cancelPick();
+  if(activeSearch)stopActiveSearch();
+  else if(app.pickSide)cancelPick();
   else if(liveSheetExpanded()){
     if(!$("marker-info").hidden){if(clearMarkerInfo(true))return;}
     else expandLiveInfo(false);
@@ -2779,6 +2840,6 @@ $("ask-button").addEventListener("click",()=>run("Running a bounded Gemini reque
 $("scenario").addEventListener("change",()=>placeholder("replay-output","Run the selected simulated scenario."));
 $("replay-button").addEventListener("click",()=>run("Running isolated simulated scenario…",async()=>showReplay(await api("replay",{scenario:$("scenario").value}))));
 document.addEventListener("visibilitychange",()=>{if(document.hidden){pointStressGeneration++;if($('chat-dialog').open){autoAgent.reload=false;clearCommuteAgentResult('Tab paused. Check again when visible.',true);}clearWalkTransferResults();clearBoardLive();clearBoardWalkScope();clearAdvisor();clearAutoProfileResults();}updateAutoProfileControls();updateAdvisorControls();if(document.hidden&&app.live)stopLive("Live layer paused while this tab was hidden.");if(document.hidden&&watch.active)stopWatch("Watch stopped while this browser tab was hidden.");updateWatchControls();updateCommuteAgentControls();});
-window.addEventListener("pagehide",()=>{pointStressGeneration++;autoAgent.reload=false;clearCommuteAgentResult("Selection closed.",true);clearAutoProfileResults();clearWalkTransferResults();clearBoardLive();clearBoardWalkScope();clearAdvisor();if(app.live)stopLive("");if(watch.active)stopWatch("Watch ended when this page closed.");});
+window.addEventListener("pagehide",()=>{cancelSearch();pointStressGeneration++;autoAgent.reload=false;clearCommuteAgentResult("Selection closed.",true);clearAutoProfileResults();clearWalkTransferResults();clearBoardLive();clearBoardWalkScope();clearAdvisor();if(app.live)stopLive("");if(watch.active)stopWatch("Watch ended when this page closed.");});
 updateSearchKind();setSearchCollapsed(false);setSheetExpanded(false);updateControls();
 run("Loading local schedules…",()=>loadState());

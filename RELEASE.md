@@ -1,3 +1,94 @@
+# TransitSense Hyderabad 1.0.3 · source review candidate
+
+Based on v1.0.2 (`073d856`). The [source inventory](TREE.txt) has 294 files. Runtime dependencies, saved journey formats, map defaults and licence boundaries are unchanged. No local timetable, shape or walking index, private configuration, browser capture or generated benchmark output is included.
+
+## Proposed release notes
+
+- Automatic preserves selected platforms in crowded areas and can prioritize stops with an ordered connection to the other selected stop. Every option still needs applicable scheduled service and verified walking evidence where required.
+- Walking times include allowances for gaps to the mapped path. The planner checks the transfer buffer before rounding for display. Gaps stay undrawn. Approximate timetable times are labeled.
+- Busy fixed timetables can be searched in stages under a shared soft eight-second limit. **Cancel search** stops a pending Automatic or nearby-stop lookup. The app marks incomplete searches and can show usable schedule results when optional data is unavailable.
+- Already ranked options share up to half a second of additional shape verification. Missing, ambiguous or mismatched geometry still falls back to a stop diagram.
+- New imports validate supplied route types, retain applicable parent-station transfer rules at the clip boundary and check directional pedestrian restrictions. Old indexes are left intact.
+
+## Local routing evaluation
+
+This was a **bounded, schedule-based comparison** on one authorized local bus timetable, matching route shapes, a directed walking graph and the bundled place map. **Metro was unavailable.** No live provider, Gemini or device location request was made. There were **zero observed rider journeys**. The results do not establish current service, accessibility, actual arrival accuracy or coverage for arbitrary endpoints.
+
+[Independent selection](scripts/routing_reference.py) used dated timetable rows and directed shortest paths. Each set contained four examples of each of twelve kinds. They covered short and long exact-stop journeys, both pin/stop directions, two pins, crowded stops, place lookup, nearby selection and departures, direct walking, same-stop and walking changes, and deliberately missed deadlines. Cases rotated through morning, midday, evening and later departures. The source used daily service. The sample was designed to contain feasible journeys, with no rider-demand weighting.
+
+The first 36 cases used Monday, Wednesday and Saturday. The twelve held-out cases used Sunday. After that comparison exposed a loss of bus shapes on three time-limited responses, we corrected output handling and replayed the original set. All 48 fresh pairs were held out for the final candidate. They use the same weekdays one week later, with no identical origin–destination pairs shared across sets. The scorer remained unchanged.
+
+[Scoring](scripts/benchmark_routing.py) checked returned options against dated service, permissions, ordered stops, directed walks, geometry evidence, connection intervals, elapsed time and deadlines. A feasible reference time is an upper bound on the best possible elapsed time. Another valid option can be faster. Correct ordering of returned options is a separate check. A late option can remain inspectable without being recommended.
+
+| Measure | Replay 1.0.2 | Replay 1.0.3 | Fresh 1.0.2 | Fresh 1.0.3 |
+|---|---:|---:|---:|---:|
+| Requests with an option | 48/48 | 48/48 | 44/48 | 48/48 |
+| Requests with a verified option and correct selection | 48/48 | 48/48 | 44/48 | 48/48 |
+| First option at or below reference time | 47/48 | 48/48 | 44/48 | 48/48 |
+| Invalid or unverifiable itineraries | 0/254 | 0/261 | 0/230 | 0/261 |
+| Transfers verified | 54/54 | 53/53 | 52/52 | 56/56 |
+| Walking subtotal discrepancies | 23/254 | 0/261 | 23/230 | 0/261 |
+| Partial searches | 45/48 | 45/48 | 44/48 | 43/48 |
+| Reported search time limits | 11/48 | 2/48 | 9/48 | 1/48 |
+| Median response | 1.304 s | 1.151 s | 2.478 s | 1.447 s |
+| P95 response | 15.435 s | 7.698 s | 18.425 s | 5.880 s |
+
+On the replay one crowded-stop journey improved from 9,166 to 1,512 scheduled seconds. The other 47 best arrival times were unchanged. All 44 fresh cases with options in both versions had the same best arrival. The final candidate retained all 218 and 196 previously matched shapes on shared trip segments in the replay and fresh sets respectively. Many searches still reached candidate or work limits. A faster journey may exist.
+
+Each column is one pass on the same Windows computer with Python 3.14.6 and SQLite 3.50.4. Timings include sequential local action dispatch, applicable place or nearby lookup and board work. Setup, scoring, HTTP and rendering are excluded. P95 is nearest rank. Cache and host load were uncontrolled. The initial fresh baseline includes a 322-second response during a host interruption. Two missed requests had wall times over 30 seconds.
+
+A separate timing check repeated **all 48 fresh pairs** on both revisions. The baseline recovered the two slow requests and supported 46/48. It still missed one crowded origin and one pin-to-stop connection. The candidate again supported 48/48 with unchanged best arrivals. Median and P95 were 1.853 s and 13.796 s on v1.0.2, and 1.443 s and 6.670 s on the candidate. Both searches were partial on 43/48 requests. The candidate was quicker on 33 requests and slower on 15. This repeat is a sensitivity check on the same journeys. No measurement was replaced or pooled.
+
+For each candidate set, a descriptive 95% Wilson interval for 48/48 supported requests is 92.6–100%. For 0/261 invalid itineraries it is 0–1.45%. Alternatives share stops and trips. These intervals illustrate the small denominators and cannot be generalized to all Hyderabad travel.
+
+The existing walking graph predates the new direction checks. Evidence covers the stored edges. Street safety, crossings, step-free access and the endpoint gaps remain unverified. See [data limitations](DATA_SOURCES.md) and [routing bounds](ARCHITECTURE.md).
+
+## Reproducing the comparison
+
+Use clean source copies of v1.0.2 and the candidate. Set all three [data directories](SETUP.md) to authorized, quiescent local inputs in that process. The reference requires matching bus shapes, a fixed bus timetable with no frequency or explicit transfer rows, a walking graph, no metro timetable and no private interchange overrides. It needs sufficient service on 28 and 30 December 2026 and 2 and 3 January 2027. Different inputs can yield a different sample or no valid sample.
+
+In Command Prompt, start in the candidate root and set `BASELINE` to the separate v1.0.2 source directory. Both roots use the same candidate script. Freeze once, finish development before the held-out runs and avoid competing test work. The script refuses to overwrite existing case files and results. Keep all generated locations and trip records private.
+
+```cmd
+set "PYTHONHASHSEED=103"
+set "BENCH=%CD%\scripts\benchmark_routing.py"
+python -B "%BENCH%" freeze
+pushd "%BASELINE%"
+python -B "%BENCH%" measure baseline dev
+popd
+python -B "%BENCH%" measure candidate dev
+python -B "%BENCH%" measure candidate holdout
+pushd "%BASELINE%"
+python -B "%BENCH%" measure baseline holdout
+popd
+python -B "%BENCH%" score baseline dev
+python -B "%BENCH%" score candidate dev
+python -B "%BENCH%" score candidate holdout
+python -B "%BENCH%" score baseline holdout
+python -B "%BENCH%" summary
+```
+
+For the fresh comparison, use another clean candidate copy with service on 4, 6, 9 and 10 January 2027. Set `BENCH` again in that copy. Use the following command in place of the freeze step.
+
+```cmd
+python -B -c "import sys; from scripts import benchmark_routing as b, routing_reference as r; sys.addaudithook(b.block_network); r.SEED=104; r.DAYS=('2027-01-04','2027-01-06','2027-01-09','2027-01-10'); b.PROTOCOL=b.PROTOCOL.replace('Seed 103.', 'Seed 104. All 48 held out for the presentation follow-up.'); b.freeze()"
+```
+
+Measure candidate then baseline for the `dev` block, then baseline then candidate for `holdout`. Use the same scoring commands. The labels divide the fresh set by date. For a timing repeat use another clean copy and keep the runs separate.
+
+## Regression checks and remaining limits
+
+- The Windows regression suite passed 1,185 tests on Python 3.14, up from 1,139 on v1.0.2. The separate synthetic recovery check met its expected first response on 14/18 cases with v1.0.2 and 18/18 with the candidate. Both recovered on 18/18 clean retries.
+- The synthetic release runner checks 23 evaluators twice, covering 329 fixture rows per pass. The browser matrix covers Chrome and Edge, light and dark themes, and six viewport widths from 320 to 1920 pixels. Mobile checks use emulated dimensions.
+- Local desktop and touch browser checks covered two pins, mapped walks at both ends of a scheduled bus ride, alternative selection, nearby stops, clearing a stale place error and opening departures. The matched bus shape and walks were distinct. Both journey searches were partial.
+- The strict ZIP inventory covers 294 files, including 286 screened text files, 266 compiled Python files and eight pinned assets. A static screen cannot rule out every secret or confer redistribution rights.
+
+Metro needs an authorized dated feed, verified service calendars, platform directions and frequency semantics. Mixed journeys also require independently verified interchange pairs, directed walking evidence and suitable station allowances. An unofficial source reference and the fictional example do not establish these conditions. Redistribution permissions remain separate for each data source.
+
+See [offline demo](README.md#synthetic-demo-no-transit-downloads), [verification commands](README.md#verify-a-clean-source-copy) and [third-party notices](THIRD_PARTY_NOTICES.md). Earlier reviews follow unchanged.
+
+---
+
 # TransitSense Hyderabad 1.0.2 · source release notes
 
 This update builds on v1.0.1 (`6ce187c`). The [source inventory](TREE.txt) remains at 289 files. The licence, bundled map assets, dependencies and saved data formats are unchanged. Transit indexes, private settings, credentials and browser captures stay outside the release.

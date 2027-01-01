@@ -22,7 +22,7 @@ import sqlite3
 import time
 import unicodedata
 
-from . import agent, commutes, decisions, evidence, gtfs, routing, map_geometry, map_snapshot, places, shape_geometry
+from . import agent, commutes, decisions, evidence, gtfs, routing, map_geometry, map_snapshot, places, shape_geometry, search_limits
 from .gemini import GeminiModel
 from .watch_session import WatchSessions
 from .auto_watch import AutoWatch
@@ -122,6 +122,8 @@ def _safe_metadata(metadata):
     # Do not show an internal or user-specific filesystem path in browser JSON.
     if "source" in out and not out["source"].startswith(("https://", "http://")):
         out["source"] = "Local GTFS index"
+    if (out.get("mode"), out.get("sha256")) in shape_geometry._PINNED_ARCHIVES:
+        out["pinned_schedule"] = True
     return out
 
 
@@ -186,7 +188,7 @@ def _v7_graph_provenance(graph, digest):
     return base, refresh
 
 
-def _verify_v7_point_walk(walk, a, b, start, kind, graph_evidence, meta, point_limit=30):
+def _verify_v7_point_walk(walk, a, b, start, kind, graph_evidence, meta, point_limit=30, *, automatic=False):
     """Recheck returned geometry, local source, endpoint identity and timing.
 
     The core already verifies directed graph edges. This boundary neither
@@ -239,12 +241,15 @@ def _verify_v7_point_walk(walk, a, b, start, kind, graph_evidence, meta, point_l
         gaps = (walking.distance_m(endpoint_a, points[0]), walking.distance_m(points[-1], endpoint_b))
         segments = [walking.distance_m(x, y) for x, y in zip(points, points[1:])]
         metres = math.fsum(segments)
-        if (dist <= 0 or seconds != math.ceil(dist / walking.WALK_MPS)
+        elapsed = walk["elapsed_seconds"]
+        expected = (min(math.ceil(metres / walking.WALK_MPS), elapsed) if automatic
+                    else math.ceil(dist / walking.WALK_MPS))
+        if (dist <= 0 or seconds != expected
                 or any(max(x, y) > limit for x, y, limit in zip(offsets, gaps, limits)) or
                 any(abs(x - y) > .51 for x, y in zip(offsets, gaps))
                 or any(not math.isfinite(x) or not 0 < x <= 5000 for x in segments)
                 or abs(metres - dist) > .51 + .02 * len(segments)
-                or dist + sum(offsets) > maximum or metres + sum(gaps) > maximum
+                or metres + sum(gaps) > maximum + 1e-6
                 or graph_evidence is None or graph_evidence != walk.get("evidence")):
             raise Unavailable("Mapped walking distance or source could not be verified.")
         # The graph's estimate may round up by another second compared with
@@ -252,9 +257,17 @@ def _verify_v7_point_walk(walk, a, b, start, kind, graph_evidence, meta, point_l
         base_gap = math.ceil((sum(offsets) + 1) / walking.WALK_MPS)
         max_raw = math.ceil((min(dist + .51, metres + .02 * len(segments)) +
                              sum(gaps) + 1e-6) / walking.WALK_MPS)
-        maximum_elapsed = (seconds + base_gap if kind == "transfer" else
-                           max(seconds + base_gap, max_raw))
-        if not seconds + base_gap <= walk["elapsed_seconds"] <= maximum_elapsed:
+        maximum_elapsed = max(seconds + base_gap, max_raw)
+        minimum_elapsed = seconds + base_gap
+        if kind == "transfer":
+            # A confirmed change needs the full graph time and the buffer.
+            minimum_elapsed = max(minimum_elapsed, math.ceil((metres + sum(gaps) - 1e-6) / walking.WALK_MPS))
+        if automatic:
+            # Independently check the graph's single unrounded estimate.
+            low = max(0., dist - .51, metres - .02 * len(segments))
+            minimum_elapsed = math.ceil((low + sum(gaps) - 1e-6) / walking.WALK_MPS)
+            maximum_elapsed = max_raw
+        if not minimum_elapsed <= elapsed <= maximum_elapsed:
             raise Unavailable("Mapped walking gap allowance could not be verified.")
     end = start + timedelta(seconds=walk["elapsed_seconds"])
     if _auto_instant(walk["arrival"]) != end:
@@ -263,7 +276,7 @@ def _verify_v7_point_walk(walk, a, b, start, kind, graph_evidence, meta, point_l
 
 
 def _verify_v7_point_journey(conn, journey, origin, destination, depart,
-                             deadline, allow_transfer, graph_evidence, meta, endpoint_limits=(30, 30)):
+                             deadline, allow_transfer, graph_evidence, meta, endpoint_limits=(30, 30), *, automatic=False):
     """Independently pin a candidate's exact stops and complete time chain."""
     from .bus_walk_transfer_policy import get_stop, transfer_rule, transfer_timing, validate_leg
     try:
@@ -277,7 +290,7 @@ def _verify_v7_point_journey(conn, journey, origin, destination, depart,
         end = get_stop(conn, legs[-1]["to_stop_id"])
         if start is None or end is None:
             raise Unavailable("Local bus stop identity could not be verified.")
-        ready = _verify_v7_point_walk(walks[0], origin, start, depart, "access", graph_evidence, meta, endpoint_limits[0])
+        ready = _verify_v7_point_walk(walks[0], origin, start, depart, "access", graph_evidence, meta, endpoint_limits[0], automatic=automatic)
         first = validate_leg(conn, legs[0], start["stop_id"], legs[0]["to_stop_id"], ready)
         if first is None:
             raise Unavailable("Local dated bus leg could not be verified.")
@@ -291,7 +304,7 @@ def _verify_v7_point_journey(conn, journey, origin, destination, depart,
             transfer_ready = _verify_v7_point_walk(walks[1], a, b, first[1], "transfer", graph_evidence, meta)
             second = validate_leg(conn, legs[1], b["stop_id"], end["stop_id"], transfer_ready)
             rule = transfer_rule(conn, a, b)
-            timing = transfer_timing(walks[1], rule, first[1], second[0]) if second else None
+            timing = transfer_timing(walks[1], rule, first[1], second[0], stops=(a, b)) if second else None
             tr = journey.get("transfer")
             if (timing is None or not isinstance(tr, dict) or tr.get("kind") != "walking_stop_change"
                     or tr.get("from_stop_id") != a["stop_id"] or tr.get("to_stop_id") != b["stop_id"]
@@ -303,7 +316,7 @@ def _verify_v7_point_journey(conn, journey, origin, destination, depart,
             bus_arrival = second[1]
         elif journey.get("transfer") is not None:
             raise Unavailable("Unexpected transfer on a direct bus journey.")
-        arrival = _verify_v7_point_walk(walks[-1], end, destination, bus_arrival, "egress", graph_evidence, meta, endpoint_limits[1])
+        arrival = _verify_v7_point_walk(walks[-1], end, destination, bus_arrival, "egress", graph_evidence, meta, endpoint_limits[1], automatic=automatic)
         stamp = arrival.isoformat()
         deadline_status = ("not_requested" if deadline is None else
                            "schedule_suggests_within_deadline" if arrival <= deadline else
@@ -465,7 +478,7 @@ class ConsoleService:
         return bool(
             os.environ.get("GEMINI_API_KEY", "").strip() and os.environ.get("GEMINI_MODEL", "").strip())
 
-    def _index(self, mode):
+    def _index(self, mode, *, catalog_only=False):
         mode = _mode(mode)
         path = self.index_dir / (mode + ".sqlite3")
         if not path.is_file():
@@ -474,8 +487,8 @@ class ConsoleService:
         try:
             conn = gtfs.open_index(path)
             metadata = dict(conn.execute("SELECT key,value FROM metadata"))
-            if metadata.get("mode") != mode:
-                raise Unavailable("The schedule index does not match its selected mode.")
+            if metadata.get("mode") != mode or not gtfs.has_schedule_tables(conn, require_service=not catalog_only):
+                raise Unavailable("The schedule index is incompatible with its selected mode.")
             return conn
         except Exception:
             if conn is not None:
@@ -685,12 +698,10 @@ class ConsoleService:
 
         return origin, destination, depart, deadline
 
-    def _point_sources(self, automatic=False):
-        files = [self.index_dir / "bus.sqlite3", self.walk_dir / "walk.sqlite3",
-                 self.shape_dir / "bus-shapes.sqlite3"]
-        if automatic:
-            from .multimodal import INTERCHANGE_FILE
-            files.extend((self.index_dir / "metro.sqlite3", self.shape_dir / "metro-shapes.sqlite3", INTERCHANGE_FILE))
+    def _point_sources(self, *, include_shapes=True):
+        files = [self.index_dir / "bus.sqlite3", self.walk_dir / "walk.sqlite3"]
+        if include_shapes:
+            files.append(self.shape_dir / "bus-shapes.sqlite3")
         return self._source_signatures(files)
 
     @staticmethod
@@ -716,7 +727,17 @@ class ConsoleService:
         return tuple(rows)
 
     def _recommend(self, payload):
-        """Compare available local schedules; no model, live or memory operations."""
+        """One time budget covers discovery, schedules and walking changes."""
+        from . import multimodal
+        with search_limits.search(multimodal.SEARCH_BUDGET_SECONDS,
+                                  shape_grace=shape_geometry.OUTPUT_GRACE_SECONDS) as window:
+            answer = self._recommend_local(payload, window)
+            coverage = answer["coverage"]
+            coverage["schedule_pass_elapsed_seconds"] = coverage.get("elapsed_seconds", 0)
+            coverage["elapsed_seconds"] = round(time.monotonic() - window.start, 3)
+            return answer
+
+    def _recommend_local(self, payload, window):
         from . import multimodal
         from .walking import WalkingGraph
         from .walk_to_stops import _digest
@@ -727,19 +748,42 @@ class ConsoleService:
         allow = _boolean(payload, "allow_transfer", True)
         screening = _boolean(payload, "snap_screening", True)
         origin, destination, depart, deadline = self._point_inputs(payload, automatic=True)
-        before = self._point_sources(True)
-        graph = WalkingGraph(self.walk_dir)
+        sources = {}
+
+        def pin(file):
+            # Validate only sources actually used. A busy optional sidecar
+            # must not suppress a supported direct journey on another feed.
+            try:
+                stamp = self._source_signatures([file])[0]
+            except (OSError, Unavailable):
+                return False
+            if stamp is None:
+                return False
+            sources[file] = stamp
+            return True
+
+        walk_file = self.walk_dir / "walk.sqlite3"
+        graph = WalkingGraph(self.walk_dir) if pin(walk_file) else None
         digest = _digest(graph)
         if not digest:
             graph = None
+            sources.pop(walk_file, None)
         with ExitStack() as stack:
             conns = {}
             notes = []
-            for mode in ("bus", "metro"):
-                try:
-                    conns[mode] = stack.enter_context(closing(self._index(mode)))
-                except Unavailable:
-                    notes.append(mode.capitalize() + " disabled: local schedule unavailable.")
+            for mode, key in (("bus", "stop_id"), ("metro", "metro_stop_id")):
+                if transport and transport != mode and key not in origin and key not in destination:
+                    continue
+                path = self.index_dir / (mode + ".sqlite3")
+                if pin(path):
+                    try:
+                        conns[mode] = stack.enter_context(closing(self._index(mode)))
+                        continue
+                    except Unavailable:
+                        sources.pop(path, None)
+                notes.append(mode.capitalize() + " disabled: local schedule unavailable.")
+            if not conns and transport:
+                raise Unavailable("The requested transport schedule is unavailable. Choose another filter.")
             if not conns:
                 raise Unavailable("No local schedule is available. Build or restore a bus or metro index.")
             bus = conns.get("bus")
@@ -752,6 +796,9 @@ class ConsoleService:
                         raise BadRequest(f"The selected {mode} stop no longer matches the index. Search again or pick a map point.")
             if graph is None:
                 notes.append("Walking index unavailable. Only exact indexed coordinates can be compared.")
+            elif graph.direction_policy == "1":
+                notes.append("This walking index predates additional directional access checks. "
+                             "Check local restrictions and crossings before travel.")
             # The other index may validate a chosen endpoint, but must
             # never supply a transit leg when the user filtered it out.
             if transport:
@@ -760,40 +807,75 @@ class ConsoleService:
                 conns = {transport: conns[transport]}
                 bus = conns.get("bus")
                 notes.append(f"Transport filter: {transport} only.")
+            transfers = None
+            if allow and len(conns) == 2 and graph and not pin(multimodal.INTERCHANGE_FILE):
+                transfers = ()
+                notes.append("Bus-metro changes disabled. No readable local interchange configuration.")
             result = multimodal.plan_multimodal(bus, conns.get("metro"), graph, origin, destination,
                                                 depart, deadline, limit=6, automatic=True, bus_transfers=int(allow),
-                                                direct_walk=transport is None)
+                                                direct_walk=transport is None, transfers=transfers)
             if result["status"] not in ("ok", "no_route"):
                 raise Unavailable("Local schedule or walking data could not be verified. Check the indexes.")
-            for journey in result["journeys"]:
+            cov = result["coverage"]
+
+            def truncate(reason):
+                cov["search_truncated"] = True
+                if not cov.get("truncation_reason"):
+                    cov["truncation_reason"] = reason
+                if reason not in cov["truncation_reasons"]:
+                    cov["truncation_reasons"].append(reason)
+
+            if bus is not None and graph is not None and allow and not window.stopped():
+                notes.append("Walking changes sample fixed-schedule departures within two hours and "
+                             "arrivals within four hours of reaching the first stop.")
+                try:
+                    extra = self._walking_changes(payload, origin, destination, screening)
+                except (Unavailable, sqlite3.Error, OSError):
+                    extra = None
+                if extra is None or extra["status"] == "unavailable":
+                    truncate(window.stopped() or "walking_change_unavailable")
+                else:
+                    cov["walking_changes"] = extra["coverage"]
+                    if extra["coverage"]["search_truncated"]:
+                        truncate("walking_change_search_partial")
+                    result["journeys"].extend(extra["journeys"])
+            if window.stopped():
+                truncate(window.reason)
+            result["notes"].extend(notes)
+            answer = multimodal.recommendation(result, depart, deadline, allow, graph is not None)
+            # Only returned legs need names and geometry. Keep the schedule
+            # transaction pinned for these small indexed reads on timeout.
+            for conn in conns.values():
+                conn.set_progress_handler(None, 0)
+            shapes = {}
+            for journey in answer["journeys"]:
                 for leg in journey["legs"]:
                     mode = leg["mode"]
-                    _add_names(conns[mode], {"legs": [leg], "evidence": result["evidence"][mode]}, self.shape_dir)
-            # Different-stop bus changes require the stricter, independently
-            # verified pedestrian transfer planner. Never infer a transfer by proximity.
-            if bus is not None and graph is not None and allow:
-                request = {"depart_at": payload["depart_at"], "allow_transfer": True,
-                           "snap_screening": screening, "arrive_by": payload.get("arrive_by")}
-                for side in ("origin", "destination"):
-                    request[side] = {k: v for k, v in payload[side].items() if k not in ("stop_id", "metro_stop_id")}
-                limits = (multimodal._snap_limit(origin), multimodal._snap_limit(destination))
-                extra = self._auto_point_bus(request, endpoint_limits=limits)
-                cov = result["coverage"]
-                cov["walking_changes"] = extra["coverage"]
-                if extra["coverage"]["search_truncated"] or extra["status"] == "unavailable":
-                    cov["search_truncated"] = True
-                for journey in extra["journeys"]:
-                    if any(w["type"] == "exact_indexed_stop" and
-                           ("metro_stop_id" in p or ("stop_id" in p and p["stop_id"] != w["evidence"]["stop_id"]))
-                           for p, w in ((origin, journey["walks"][0]), (destination, journey["walks"][-1]))):
-                        continue
-                    result["journeys"].append(journey)
-            if self._point_sources(True) != before or _digest(graph) != digest:
+                    if mode not in shapes:
+                        file = self.shape_dir / (mode + "-shapes.sqlite3")
+                        shapes[mode] = self.shape_dir if not search_limits.shapes_stopped() and pin(file) else None
+                    _add_names(conns[mode], {"legs": [leg], "evidence": result["evidence"][mode]}, shapes[mode])
+            if self._source_signatures(sources) != tuple(sources.values()) or _digest(graph) != digest:
                 raise Unavailable("Local sources changed. Search again with the updated indexes.")
-            result["notes"].extend(notes)
-            return multimodal.recommendation(result, depart, deadline, allow, graph is not None)
+            return answer
 
-    def _auto_point_bus(self, payload, *, endpoint_limits=(30, 30)):
+    def _walking_changes(self, payload, origin, destination, screening):
+        """Retain exact platform identities before the secondary planner's caps."""
+        from .multimodal import _snap_limit
+        request = {"depart_at": payload["depart_at"], "allow_transfer": True,
+                   "snap_screening": screening, "arrive_by": payload.get("arrive_by")}
+        for side in ("origin", "destination"):
+            request[side] = {k: v for k, v in payload[side].items() if k not in ("stop_id", "metro_stop_id")}
+        limits = (_snap_limit(origin), _snap_limit(destination))
+        extra = self._auto_point_bus(request, endpoint_limits=limits, selected_endpoints=(origin, destination))
+        for journey in extra["journeys"]:
+            for point, walk in ((origin, journey["walks"][0]), (destination, journey["walks"][-1])):
+                if walk["type"] == "exact_indexed_stop" and ("metro_stop_id" in point or
+                        "stop_id" in point and point["stop_id"] != walk["evidence"]["stop_id"]):
+                    raise Unavailable("The selected bus stop could not be verified.")
+        return extra
+
+    def _auto_point_bus(self, payload, *, endpoint_limits=(30, 30), selected_endpoints=None):
         """Explicit schedule-only point planning; no model, live, save or watch."""
         from .walking import WalkingGraph
         from .point_bus_auto import plan, MAX_SCREEN_CANDIDATES, MAX_SNAP_PROBES, MAX_GRAPH_CALLS, MAX_PAIR_CHECKS
@@ -805,7 +887,10 @@ class ConsoleService:
         stress_requested = _boolean(payload, "stress", False)
 
         origin, destination, depart, deadline = self._point_inputs(payload)
-        source_signature = self._point_sources
+        def source_signature():
+            # Automatic pins optional geometry only after merging results.
+            return self._point_sources(include_shapes=selected_endpoints is None)
+
         before = source_signature()
         graph = WalkingGraph(self.walk_dir)
         graph_sha = _digest(graph)
@@ -826,6 +911,8 @@ class ConsoleService:
                 options = {"snap_screening": True} if snap_screening else {}
                 if endpoint_limits != (30, 30):
                     options["endpoint_limits"] = endpoint_limits
+                if selected_endpoints is not None:
+                    options["selected_endpoints"] = selected_endpoints
                 result = plan(conn, graph, origin, destination, depart, deadline,
                               allow_transfer=allow_transfer, **options)
                 require_scope()
@@ -887,12 +974,10 @@ class ConsoleService:
                             raise Unavailable("Local bus journey scope could not be verified.")
                         ranks.append(_verify_v7_point_journey(
                             conn, j, origin, destination, depart, deadline, allow_transfer, graph_provenance[0], meta,
-                            endpoint_limits))
-                        for leg in legs:
-                            # Overwrite any existing geometry. The helper only
-                            # promotes verified sidecar source shapes; otherwise
-                            # returns exact-stop marker geometry, not a line.
-                            _add_names(conn, {"legs": [leg], "evidence": meta}, self.shape_dir)
+                            endpoint_limits, automatic=selected_endpoints is not None))
+                        if selected_endpoints is None:
+                            for leg in legs:
+                                _add_names(conn, {"legs": [leg], "evidence": meta}, self.shape_dir)
                         j["evidence"] = {"bus": meta}
                     preferred = next((i for i, rank in enumerate(ranks)
                                       if deadline is None or rank[0] <= deadline), None)
@@ -1354,6 +1439,11 @@ class ConsoleService:
         return {'status':'watch_ended','reason':'This watch has already ended.','stopped':False}
 
     def _nearby(self, payload):
+        from .walk_to_stops import MAX_SECONDS
+        with search_limits.search(MAX_SECONDS):
+            return self._nearby_results(payload)
+
+    def _nearby_results(self, payload):
         _fields(payload, {"mode", "lat", "lon"}, {"limit", "include_walk"})
         mode = _mode(payload["mode"])
         include_walk = _boolean(payload, "include_walk")
@@ -1603,7 +1693,7 @@ class ConsoleService:
                         rule=transfer_rule(conn,a,b)
                         second=validate_leg(conn,legs[1],legs[1]["from_stop_id"],dest,first[1])
                         walk=candidate["walks"][0]
-                        timing=transfer_timing(walk,rule,first[1],second[0]) if second else None
+                        timing=transfer_timing(walk,rule,first[1],second[0],stops=(a,b)) if second else None
                         if a is None or b is None or timing is None or any(candidate["transfer"].get(k)!=v for k,v in timing.items()) or verify_directed_path(graph,walk,a,b,graph_sha) is not True:
                             raise Unavailable("Local walking change could not be independently verified.")
                 require_scope()
@@ -2065,7 +2155,9 @@ class ConsoleService:
             return map_snapshot.unsupported(self._epoch())
         if not route_ids:
             raise BadRequest("Check and select a bus journey before requesting route observations.")
-        with closing(self._index(mode)) as conn:
+        # A selected-route layer needs a validated catalog. Empty service
+        # tables must not bypass route validation or authorize a journey.
+        with closing(self._index(mode, catalog_only=True)) as conn:
             if any(not conn.execute("SELECT 1 FROM routes WHERE route_id=?", (rid,)).fetchone() for rid in route_ids):
                 raise BadRequest("Choose only exact indexed routes from a supported bus journey.")
             result=map_snapshot.snapshot(self._fetch,self._epoch(),conn,route_ids,clock=self._epoch)

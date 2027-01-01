@@ -1,8 +1,8 @@
-# TransitSense Hyderabad · v1.0.2
+# TransitSense Hyderabad · v1.0.3 candidate
 
-TransitSense compares published bus and metro journeys in Hyderabad with a departure time and an optional arrival deadline. You can check a stop board, inspect a mapped walk between buses, and revisit a saved commute. A local Python service runs the planner and opens its data to a browser on the same computer.
+TransitSense compares scheduled bus journeys and mapped walks in Hyderabad for a departure time and an optional arrival deadline. Metro requires a separate timetable and was unavailable for this review. You can check a stop board, inspect a mapped walk between buses, and revisit a saved commute. A local Python service runs the planner and opens its data to a browser on the same computer.
 
-**New in v1.0.2** · Pick a point on the map to find nearby bus stops or plan a journey with mapped walks at either end of a scheduled bus ride. The planner also compares a direct walk when the walking graph supports one. Place search and map pins replace manual coordinate entry.
+**New in v1.0.3** · Automatic keeps the selected platform in crowded stop clusters, checks timetable connections when prioritizing nearby stops and compares walking time consistently. **Cancel search** stops a pending Automatic or nearby-stop lookup. A busy or missing optional index can leave timetable and stop information available without a drawn route.
 
 The source includes a street map. To run the planner, build a local bus timetable index from separately acquired data. Mapped walks require a local walking graph. No Gemini key is required. This single-user prototype has no verified real-world arrival accuracy or public hosting assessment.
 
@@ -46,7 +46,7 @@ python -B -m scripts.verify_release
 python -B -m scripts.audit_release
 ```
 
-Separate [v1.0.2 browser checks](RELEASE.md#real-index-validation) used local bus schedules, route shapes and a walking graph. The searches were bounded and schedule-based. Metro was unavailable. The results do not establish live arrival times or coverage for every pair of pins.
+The [v1.0.3 evaluation](RELEASE.md#local-routing-evaluation) uses independently checked schedule and mapped-path examples. The sample is bounded and metro was unavailable. No actual bus arrivals or rider outcomes were measured. The [v1.0.2 browser checks](RELEASE.md#real-index-validation) remain documented separately.
 
 ## Further reading
 

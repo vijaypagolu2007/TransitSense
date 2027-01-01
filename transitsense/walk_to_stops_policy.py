@@ -59,8 +59,7 @@ def validate_path(raw,point,stop,graph_digest,*,maximum=MAX_WALK_M,
         if not (0 < maximum <= walking.MAX_DISTANCE_M and 0 <= origin_limit <= walking.MAX_SNAP_M
                 and 0 <= destination_limit <= walking.MAX_SNAP_M):
             return None
-        if (distance<=0 or seconds<=0 or origin_gap>origin_limit or dest_gap>destination_limit
-                or distance+origin_gap+dest_gap>maximum):return None
+        if distance<=0 or seconds<=0 or origin_gap>origin_limit or dest_gap>destination_limit:return None
         a,b=walking.distance_m(start,nodes[0]),walking.distance_m(nodes[-1],end)
         if a>origin_limit or b>destination_limit or abs(a-origin_gap)>.51 or abs(b-dest_gap)>.51:return None
         if distance+.51<walking.distance_m(nodes[0],nodes[-1]):return None
@@ -70,6 +69,8 @@ def validate_path(raw,point,stop,graph_digest,*,maximum=MAX_WALK_M,
         segments=[walking.distance_m(x,y) for x,y in zip(nodes,nodes[1:])]
         if any(not math.isfinite(x) or x<=0 or x>5000 for x in segments):return None
         total=math.fsum(segments);tolerance=.02*len(segments)
+        # Apply the bound once to the unrounded path and actual gaps.
+        if total+a+b > maximum+1e-6:return None
         lo=max(0.,distance-.51,total-tolerance-1e-6)
         hi=min(distance+.51,total+tolerance+1e-6,maximum-a-b)
         if lo>hi+1e-6:return None

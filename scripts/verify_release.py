@@ -46,6 +46,7 @@ EVALUATORS = {
     "point_decisions": dict(decision_case_assertions_passed=18, raw_identity_cases_passed=5,
                             memory_cases_passed=6, false_disruption_controls_passed=5),
     "point_discovery": dict(OFFLINE, controlled_cases=8, verified_suggestions=3),
+    "routing_recovery": dict(OFFLINE, controlled_cases=18, successful_retries=18),
     "snap_screening": dict(OFFLINE, controlled_cases=4, screened_verified_options=2),
     "source_health": dict(OFFLINE, controlled_cases=24, expected_states_matched=24),
     "source_observability": dict(OFFLINE, controlled_cases=15, rejected_malformed_or_nonmonotonic_series=6),

@@ -69,7 +69,7 @@ def walk_proof(w,graph,a,b,kind):
         return {'edges':0,'mapped_m':0,'gap_m':0,'elapsed':0}
     assert w['type']=='osm_pedestrian_path'
     path=w['path']; assert 2<=len(path)<=4096
-    graph_path_proof(graph,path)
+    graph_path_proof(graph, path, a, b)
     graph_sha=graph.execute("SELECT value FROM metadata WHERE key='sha256'").fetchone()[0]
     assert w['evidence']['sha256']==graph_sha
     gaps=(metres(coords(a),coords(path[0])),metres(coords(path[-1]),coords(b)))
@@ -84,7 +84,7 @@ def walk_proof(w,graph,a,b,kind):
     assert w['mapped_walk_seconds']==mapped and w['assumed_gap_seconds']>=gap_allowance
     assert w['elapsed_seconds']==mapped+w['assumed_gap_seconds']
     assert w['station_access_allowance_seconds']==0
-    assert w['elapsed_seconds']+1>=math.ceil((length+sum(gaps))/1.2)
+    assert w['elapsed_seconds']>=math.ceil((length+sum(gaps)-1e-6)/1.2)
     assert (instant(w['arrival'])-instant(w['departure'])).total_seconds()==w['elapsed_seconds']
     return {'edges':len(path)-1,'mapped_m':w['mapped_distance_m'],'gap_m':sum(gaps),'elapsed':w['elapsed_seconds']}
 

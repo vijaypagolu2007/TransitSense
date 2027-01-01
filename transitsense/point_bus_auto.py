@@ -11,9 +11,9 @@ import sqlite3
 import unicodedata
 from time import monotonic
 
-from . import auto_walking_transfer, map_geometry, routing, walking
+from . import auto_walking_transfer, map_geometry, routing, walking, search_limits
 from .bus_walk_transfer_policy import get_stop, transfer_rule, transfer_timing, validate_leg
-from .walk_to_stops import _digest, verify_directed_path
+from .walk_to_stops import _digest, verify_directed_path, time_verified_walk
 from .walk_to_stops_policy import validate_path
 from .walking_bus_transfer import _LEG_FIELDS, _moment, _scope
 
@@ -70,6 +70,10 @@ class _Budget:
             self.reasons.append(reason)
 
     def allow(self):
+        reason = search_limits.stopped()
+        if reason:
+            self.truncate(reason)
+            return False
         if monotonic() - self.begin >= MAX_SECONDS:
             self.truncate('soft_time_budget')
             return False
@@ -94,6 +98,8 @@ class _BudgetGraph:
             return None
         self.budget.graph_calls += 1
         answer = self.graph.route(*args, **kwargs)
+        if answer is None and getattr(self.graph, "last_limit", None):
+            self.budget.truncate(self.graph.last_limit)
         return answer if self.budget.allow() else None
 
     def _eligible_snap(self, point, limit=MAX_SNAP_M):
@@ -134,6 +140,8 @@ class _BudgetGraph:
 
 def _shortlist(conn, point, direction, budget, snap_screening=False, *, include_headways=False, preferred=None):
     """Directional exact indexed stop shortlist, not geometrically nearest alone."""
+    if not budget.allow():
+        return []
     if direction == 'access':
         gate = ('a.departure IS NOT NULL AND a.departure>=0 AND COALESCE(a.pickup_type,0)=0 '
                 'AND EXISTS(SELECT 1 FROM stop_times b JOIN stops p ON p.stop_id=b.stop_id '
@@ -184,11 +192,13 @@ def _geometry_exact(path, a, b, proof, maximum, origin_limit=MAX_SNAP_M, destina
     return metres + sum(gaps) <= maximum
 
 
-def _endpoints(conn, graph, point, direction, digest, budget, snap_screening=False, point_limit=MAX_SNAP_M):
+def _endpoints(conn, graph, point, direction, digest, budget, snap_screening=False,
+               point_limit=MAX_SNAP_M, selected=None):
     limits = dict(origin_limit=point_limit if direction == "access" else MAX_SNAP_M,
                   destination_limit=point_limit if direction == "egress" else MAX_SNAP_M)
     candidates = []
-    pending = _shortlist(conn, point, direction, budget, snap_screening)
+    preferred = selected.get("stop_id") if selected is not None else None
+    pending = _shortlist(conn, point, direction, budget, snap_screening, preferred=preferred)
     budget.shortlists[direction] = len(pending)
     eligible=0
     for sid in pending:
@@ -202,6 +212,11 @@ def _endpoints(conn, graph, point, direction, digest, budget, snap_screening=Fal
             continue
         a, b = (point, stop) if direction == 'access' else (stop, point)
         exact=(point['lat'],point['lon'])==(stop['lat'],stop['lon'])
+        # A named platform cannot become another co-located zero-length
+        # endpoint. Keep distinct platforms reachable by a proven walk.
+        if exact and selected is not None and ("metro_stop_id" in selected or
+                                                preferred is not None and preferred != sid):
+            continue
         if snap_screening:
             if not exact and not graph.screen_pair(a,b,**limits):
                 continue
@@ -236,6 +251,11 @@ def _endpoints(conn, graph, point, direction, digest, budget, snap_screening=Fal
         if verified is None:
             budget.truncate(direction+'_graph_proof_cap')
         if verified is not True or not budget.allow():
+            continue
+        if selected is not None:
+            time_verified_walk(proof, raw)
+            candidates.append((stop, _walk_fields(proof, a, b, raw["estimated_seconds"],
+                                                   proof["assumed_gap_seconds"])))
             continue
         mapped = proof['mapped_walk_seconds']
         gap = math.ceil((proof['origin_snap_m'] + proof['destination_snap_m'] + 1) / walking.WALK_MPS)
@@ -298,7 +318,7 @@ def _build_journey(conn, graph, raw, first_stop, last_stop, access, egress,
         if not isinstance(raw_walks,list) or len(raw_walks)!=1 or not isinstance(raw_walks[0],dict) or last is None:
             return None
         walk=raw_walks[0]
-        timing = transfer_timing(walk,rule,first[1],last[0])
+        timing = transfer_timing(walk,rule,first[1],last[0],stops=(transfer_from,transfer_to))
         tr=raw.get('transfer')
         if (timing is None or not isinstance(tr,dict) or tr.get('kind')!='walking_stop_change'
                 or tr.get('from_stop_id')!=transfer_from['stop_id'] or tr.get('to_stop_id')!=transfer_to['stop_id']
@@ -315,6 +335,8 @@ def _build_journey(conn, graph, raw, first_stop, last_stop, access, egress,
         if verified is not True or not budget.allow():
             return None
         proof={k:walk[k] for k in ('type','path','mapped_distance_m','mapped_walk_seconds','origin_snap_m','destination_snap_m','evidence')}
+        if "graph_elapsed_seconds" in walk:
+            proof["graph_elapsed_seconds"] = walk["graph_elapsed_seconds"]
         elapsed=timing['mapped_walk_seconds']+timing['assumed_gap_seconds']
         tw,_=_timed_walk(_walk_fields(proof,transfer_from,transfer_to,elapsed,timing['assumed_gap_seconds']), 'transfer',first[1])
         walks.append(tw)
@@ -365,7 +387,7 @@ def _pair_has_direct(conn,a,b):
 
 
 def plan(conn,graph,origin,destination,depart,deadline=None,*,allow_transfer=True,snap_screening=False,
-         endpoint_limits=(MAX_SNAP_M, MAX_SNAP_M)):
+         endpoint_limits=(MAX_SNAP_M, MAX_SNAP_M), selected_endpoints=None):
     """Plan fixed points using a bounded sample of verified exact-stop pairs.
 
     Inputs are timezone-aware datetimes and selected coordinates. At most
@@ -416,8 +438,11 @@ def plan(conn,graph,origin,destination,depart,deadline=None,*,allow_transfer=Tru
             return _scope(conn)[0]==scope and _digest(graph)==digest
         if endpoint_limits != (MAX_SNAP_M, MAX_SNAP_M):
             coverage.update(max_origin_snap_m=endpoint_limits[0], max_destination_snap_m=endpoint_limits[1])
-        access=_endpoints(conn,wrapped,origin,'access',digest,budget,snap_screening,endpoint_limits[0])
-        egress=_endpoints(conn,wrapped,destination,'egress',digest,budget,snap_screening,endpoint_limits[1]) if budget.allow() else []
+        selected_from, selected_to = selected_endpoints or (None, None)
+        access = _endpoints(conn, wrapped, origin, 'access', digest, budget, snap_screening,
+                            endpoint_limits[0], selected_from)
+        egress = _endpoints(conn, wrapped, destination, 'egress', digest, budget, snap_screening,
+                            endpoint_limits[1], selected_to) if budget.allow() else []
         coverage['candidate_access_count']=len(access);coverage['candidate_egress_count']=len(egress)
         if not same_scope():
             return answer('unavailable',reason='Local source changed; all candidates discarded.')

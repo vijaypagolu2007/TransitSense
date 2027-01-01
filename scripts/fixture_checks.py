@@ -1,4 +1,5 @@
 """Independent SQL checks for fictional schedule, walking and shape fixtures."""
+import math
 import struct
 from datetime import date, datetime, timedelta, timezone
 
@@ -121,21 +122,42 @@ def validate_leg(conn, leg, requested):
     return dep,arr
 
 
-def graph_path_proof(conn,path):
-    """Track possible OSM node identities, not just coordinate pair matches."""
-    frontier=None
-    for p in path:
-        ids={row[0] for row in conn.execute(
-            'SELECT id FROM nodes WHERE snap IN (0,1) AND lat=? AND lon=?',(p['lat'],p['lon']))}
-        assert ids,'returned coordinate not an actual graph node'
-        if frontier is None:frontier=ids;continue
-        reached=set()
-        for previous in frontier:
-            for candidate in ids:
-                if conn.execute('SELECT 1 FROM edges WHERE src=? AND dst=?',(previous,candidate)).fetchone():
-                    reached.add(candidate)
-        assert reached,'walking geometry contains an unconnected or wrong-direction segment'
-        frontier=reached
+def _metres(a, b):
+    lat, lon = map(math.radians, a)
+    x, y = map(math.radians, b)
+    h = math.sin((lat-x)/2)**2 + math.cos(lat)*math.cos(x)*math.sin((lon-y)/2)**2
+    return 12742017.6 * math.asin(math.sqrt(min(1., h)))
+
+
+def _endpoint(conn, point, limit):
+    """Resolve the sole eligible endpoint independently, including ID ties."""
+    lat, lon = coords(point)
+    delta = (limit+1)/100000
+    rows = conn.execute("SELECT id,lat,lon FROM nodes WHERE snap=1 AND lat BETWEEN ? AND ? "
+                        "AND lon BETWEEN ? AND ?", (lat-delta, lat+delta, lon-delta, lon+delta))
+    best = min(((_metres((lat, lon), (x, y)), ident, x, y) for ident, x, y in rows), default=None)
+    assert best and best[0] <= limit, "no eligible endpoint within walking tolerance"
+    return best
+
+
+def graph_path_proof(conn, path, start, end, limits=(30, 30)):
+    """Require directed continuity between both canonical endpoint identities."""
+    a, b = (_endpoint(conn, point, limit) for point, limit in zip((start, end), limits))
+    assert len(path) >= 2 and coords(path[0]) == a[2:] and coords(path[-1]) == b[2:]
+    frontier = {a[1]}
+    for previous, point in zip(path, path[1:]):
+        expected = _metres(coords(previous), coords(point))
+        reached = set()
+        for src in frontier:
+            for dst, length in conn.execute(
+                    "SELECT e.dst,e.length_m FROM edges e JOIN nodes n ON n.id=e.dst "
+                    "WHERE e.src=? AND n.lat=? AND n.lon=?", (src, *coords(point))):
+                if 0 < length and abs(length-expected) <= .02:
+                    reached.add(dst)
+        assert reached, "walking geometry contains an unconnected or wrong-direction segment"
+        frontier = reached
+    assert b[1] in frontier, "walking path did not end at the nearest eligible node"
+
 
 def coords(p):return (p['lat'],p['lon'])
 

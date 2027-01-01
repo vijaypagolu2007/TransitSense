@@ -1,4 +1,4 @@
-# Windows setup for TransitSense Hyderabad v1.0.2
+# Windows setup for TransitSense Hyderabad v1.0.3
 
 Use **Command Prompt** in the project root, where `START.cmd`, `scripts` and `transitsense` sit together. Keep the working copy in a private folder that you can write to. Run [source checks](README.md#verify-a-clean-source-copy) on the clean copy before creating indexes, environments or memory.
 
@@ -74,6 +74,10 @@ python -B -m scripts.doctor --require-bus-points
 ```
 
 For an offline build with the dependency already installed, replace the build command with `python -B -m scripts.build_walk_index --pbf "C:\feeds\telangana.osm.pbf"`. This requires the exact digest in [walking.py](transitsense/walking.py). The graph builder replaces `walk.sqlite3` on success. Select a fresh walk directory to keep an older graph. To check both modes and shapes together use `python -B -m scripts.doctor --require-multimodal --require-shapes`.
+
+New builds record the walking direction policy. Older graphs remain readable but may lack checks for directional access restrictions and moving stairs. Rebuild from an authorized source in a fresh directory to apply them. The builder does not determine wheelchair suitability or verify crossings.
+
+Rebuild a schedule from its authorized archive to apply new checks for conflicting transit modes and transfer rules on stations outside the geographic clip. Existing files are never migrated at lookup time.
 
 ## Optional interchanges
 

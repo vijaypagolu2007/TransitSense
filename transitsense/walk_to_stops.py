@@ -4,7 +4,7 @@ import math
 import re
 import sqlite3
 from time import monotonic
-from . import map_geometry, walking
+from . import map_geometry, walking, search_limits
 from .stop_board import _public_label
 from .walk_to_stops_policy import validate_path
 
@@ -69,7 +69,7 @@ def _shortlist(conn,point):
 def verify_directed_path(graph,walk,origin,stop,digest,*,origin_limit=MAX_SNAP_M,destination_limit=MAX_SNAP_M):
     """Confirm exact directed edges in the current read-only graph, never infer them.
 
-    Return None for a bounded verification limit, False for an invalid proof.
+    Return None for an interrupted read or work limit, False for an invalid proof.
     Canonical endpoint snap IDs stay internal. At duplicate coordinates propagate
     all bounded compatible node identities rather than inventing a node join.
     """
@@ -83,6 +83,8 @@ def verify_directed_path(graph,walk,origin,stop,digest,*,origin_limit=MAX_SNAP_M
             if not start or not end or (start[2],start[3])!=(path[0]['lat'],path[0]['lon']) or (end[2],end[3])!=(path[-1]['lat'],path[-1]['lon']):return False
             frontier={start[1]};queries=0
             for i,(old,new) in enumerate(zip(path,path[1:]),1):
+                if i % 64 == 1 and search_limits.stopped():
+                    return None
                 if i==len(path)-1:
                     ids={end[1]}
                 else:
@@ -106,7 +108,10 @@ def verify_directed_path(graph,walk,origin,stop,digest,*,origin_limit=MAX_SNAP_M
                 if not next_ids:return False
                 frontier=next_ids
             return end[1] in frontier
-    except (AttributeError,OSError,sqlite3.Error,ValueError,TypeError,OverflowError,KeyError):
+    except (OSError, sqlite3.Error):
+        # An unreadable edge table cannot prove a disconnected path.
+        return None
+    except (AttributeError, ValueError, TypeError, OverflowError, KeyError):
         return False
 
 
@@ -124,15 +129,20 @@ def verified_walk(graph, start, end, digest, *, maximum=MAX_DISTANCE_M,
     raw = graph.route(start, end, max_distance_m=maximum, max_snap_m=max(limits.values()))
     walk = validate_path(raw, start, end, digest, maximum=maximum, **limits)
     if walk is None:
-        return None, False
+        return None, bool(getattr(graph, "last_limit", None))
     proof = verify_directed_path(graph, walk, start, end, digest, **limits)
     if proof is not True:
         return None, proof is None
-    # The graph times unrounded edge lengths. Rounding metres before timing
-    # can add a second and incorrectly rule out a tight scheduled boarding.
-    walk["mapped_walk_seconds"] = min(walk["mapped_walk_seconds"], raw["estimated_seconds"])
-    walk["assumed_gap_seconds"] = raw["estimated_seconds"] - walk["mapped_walk_seconds"]
+    time_verified_walk(walk, raw)
     return walk, False
+
+
+def time_verified_walk(walk, raw):
+    """Split the validated graph's elapsed time without retiming rounded metres."""
+    path = [(p["lat"], p["lon"]) for p in walk["path"]]
+    mapped = math.fsum(walking.distance_m(a, b) for a, b in zip(path, path[1:]))
+    walk["mapped_walk_seconds"] = min(math.ceil(mapped / walking.WALK_MPS), raw["estimated_seconds"])
+    walk["assumed_gap_seconds"] = raw["estimated_seconds"] - walk["mapped_walk_seconds"]
 
 
 def discover(conn, graph, point, limit):
@@ -154,7 +164,7 @@ def discover(conn, graph, point, limit):
             result["walking_status"] = "no_pin_snap"
             return result
         for row in rows:
-            if monotonic() - started >= MAX_SECONDS:
+            if search_limits.stopped() or monotonic() - started >= MAX_SECONDS:
                 result["search_truncated"] = True
                 break
             walk, truncated = verified_walk(graph, point, row, digest, origin_limit=walking.MAX_SNAP_M)
@@ -201,6 +211,8 @@ def find(conn,graph,point,*,limit=5):
         coverage['walk_checks']+=1
         try:
             raw=graph.route(origin,stop,max_distance_m=MAX_DISTANCE_M,max_snap_m=MAX_SNAP_M)
+            if getattr(graph, "last_limit", None):
+                coverage['search_truncated']=True
             walk=validate_path(raw,origin,stop,digest)
         except (OSError,sqlite3.Error,ValueError,TypeError,KeyError,RuntimeError,OverflowError):
             walk=None

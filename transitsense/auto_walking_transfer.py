@@ -6,11 +6,11 @@ from datetime import datetime, timedelta
 import math
 import sqlite3
 from time import monotonic
-from . import routing, walking, map_geometry
+from . import routing, walking, map_geometry, search_limits
 from .walking_bus_transfer import _scope, _moment, _LEG_FIELDS
 from .walk_to_stops import _digest, verify_directed_path
 from .walk_to_stops_policy import validate_path
-from .bus_walk_transfer_policy import get_stop, validate_leg, transfer_rule, required_transfer_seconds, transfer_timing
+from .bus_walk_transfer_policy import BUFFER_SECONDS, get_stop, validate_leg, transfer_rule, required_transfer_seconds, transfer_timing
 
 MAX_ROWS=12000
 MAX_ENDPOINTS=512
@@ -36,11 +36,13 @@ def _key(l):
     return l['trip_id'],l['service_date'],l['from_sequence'],l['to_sequence']
 
 
-def _timed(leg):
-    return datetime.fromisoformat(leg['departure']),datetime.fromisoformat(leg['arrival'])
+def _public_leg(candidate):
+    """Only materialize ISO strings for a survivor before rechecking the leg."""
+    return {**candidate, "departure": routing._iso(candidate["departure"]),
+            "arrival": routing._iso(candidate["arrival"])}
 
 
-def _leg(endpoint,other,day,forward):
+def _leg(endpoint, other, service_date, epoch, forward):
     tid,route,service,headsign,direction,sequence,sid,arr,dep,tp=endpoint
     seq2,sid2,arr2,dep2,tp2=other
     if forward:
@@ -48,10 +50,9 @@ def _leg(endpoint,other,day,forward):
     else:
         a,b,s,t,board,alight,tpa,tpb=seq2,sequence,sid2,sid,dep2,arr,tp2,tp
     if type(a) is not int or type(b) is not int or not a<b or type(board) is not int or type(alight) is not int or not 0<=board<=alight:return None
-    epoch=routing._midnight(day)
     return {'trip_id':tid,'route_id':route,'headsign':headsign,'direction_id':direction,'from_sequence':a,'to_sequence':b,
-            'from_stop_id':s,'to_stop_id':t,'service_date':day.isoformat(),'departure':routing._iso(epoch+board),
-            'arrival':routing._iso(epoch+alight),'timing_basis':'schedule_approximate' if 0 in (tpa,tpb) else 'schedule','mode':'bus'}
+            'from_stop_id':s,'to_stop_id':t,'service_date':service_date,'departure':epoch+board,
+            'arrival':epoch+alight,'timing_basis':'schedule_approximate' if 0 in (tpa,tpb) else 'schedule','mode':'bus'}
 
 
 def _expand(conn,sid,start,finish,forward,cov,allow,truncate):
@@ -71,6 +72,7 @@ def _expand(conn,sid,start,finish,forward,cov,allow,truncate):
         if len(endpoints)>MAX_ENDPOINTS:truncate(side+'_endpoint_cap')
         endpoints=endpoints[:MAX_ENDPOINTS]
         active=routing._active_days(conn,(e[2] for e in endpoints),[day])
+        stamp = day.isoformat()
         for e in endpoints:
             if not allow():break
             if day not in active[e[2]]:continue
@@ -88,7 +90,7 @@ def _expand(conn,sid,start,finish,forward,cov,allow,truncate):
             if len(others)>remain:truncate(side+'_row_cap')
             for other in others[:remain]:
                 cov[countkey]+=1
-                leg=_leg(e,other,day,forward)
+                leg=_leg(e,other,stamp,base,forward)
                 if leg is not None:groups[other[1]].append(leg)
         if cov[countkey]>=MAX_ROWS:truncate(side+'_row_cap');break
     cov[side+'_stops']=len(groups)
@@ -96,15 +98,21 @@ def _expand(conn,sid,start,finish,forward,cov,allow,truncate):
 
 
 def _suffix(legs):
-    ordered=sorted(legs,key=lambda l:(_timed(l)[0],_timed(l)[1],_key(l)))
-    departures=[_timed(l)[0] for l in ordered];suffix=[()]*(len(ordered)+1)
-    for i in range(len(ordered)-1,-1,-1):
-        ranked=sorted((ordered[i],*suffix[i+1]),key=lambda l:(_timed(l)[1],_timed(l)[0],_key(l)))
-        distinct=[];seen=set()
-        for leg in ranked:
-            if leg['trip_id'] not in seen:distinct.append(leg);seen.add(leg['trip_id'])
-        suffix[i]=tuple(distinct[:MAX_BACK_PER_SUFFIX])
-    return departures,suffix
+    # Compare service-day instants numerically, including trips after 24:00.
+    ordered = sorted(((leg["departure"], leg["arrival"], _key(leg), leg) for leg in legs),
+                     key=lambda r: r[:3])
+    departures = [row[0] for row in ordered]
+    suffix = [()] * (len(ordered) + 1)
+    best = []
+    for i in range(len(ordered)-1, -1, -1):
+        row = ordered[i]
+        ranked = sorted((row, *best), key=lambda x: (x[1], x[0], x[2]))
+        distinct = {}
+        for item in ranked:
+            distinct.setdefault(item[3]["trip_id"], item)
+        best = list(distinct.values())[:MAX_BACK_PER_SUFFIX]
+        suffix[i] = tuple(x[3] for x in best)
+    return departures, suffix
 
 
 def _second(index,ready,trip):
@@ -113,7 +121,7 @@ def _second(index,ready,trip):
 
 
 def _first(legs,truncate):
-    ranked=sorted(legs,key=lambda l:(_timed(l)[1],_timed(l)[0],_key(l)))
+    ranked=sorted(legs,key=lambda l:(l["arrival"],l["departure"],_key(l)))
     chosen=[];seen=set()
     for l in ranked:
         if l['trip_id'] in seen:continue
@@ -124,11 +132,12 @@ def _first(legs,truncate):
 
 def _walk_proof(graph,a,b,digest):
     raw=graph.route(a,b,max_distance_m=MAX_WALK_M,max_snap_m=MAX_SNAP_M)
-    walk=validate_path(raw,a,b,digest)
-    if walk is None or walk['mapped_distance_m']+walk['origin_snap_m']+walk['destination_snap_m']>MAX_WALK_M:return False,None
+    walk=validate_path(raw,a,b,digest,maximum=MAX_WALK_M)
+    if walk is None:return (None if getattr(graph, "last_limit", None) else False),None
     coords=[(p['lat'],p['lon']) for p in walk['path']]
     exact=math.fsum(walking.distance_m(p,q) for p,q in zip(coords,coords[1:]))+walking.distance_m((a['lat'],a['lon']),coords[0])+walking.distance_m(coords[-1],(b['lat'],b['lon']))
     if exact>MAX_WALK_M:return False,None
+    walk["graph_elapsed_seconds"] = max(raw["estimated_seconds"], math.ceil(exact / walking.WALK_MPS))
     verified=verify_directed_path(graph,walk,a,b,digest)
     return verified,walk if verified is True else None
 
@@ -147,6 +156,10 @@ def plan(conn,graph,origin_id,destination_id,depart,deadline=None,*,snap_screeni
     if conn is None:return answer('unavailable',reason='Local bus schedule unavailable.')
     begun=monotonic()
     def allow():
+        reason = search_limits.stopped()
+        if reason:
+            truncate(reason)
+            return False
         if monotonic()-begun>=MAX_SECONDS:truncate('soft_time_budget');return False
         return True
     def journey(legs,walks,transfer=None):
@@ -187,10 +200,10 @@ def plan(conn,graph,origin_id,destination_id,depart,deadline=None,*,snap_screeni
             front=_expand(conn,origin_id,start,finish,True,cov,allow,truncate)
             back=_expand(conn,destination_id,start,finish,False,cov,allow,truncate)
         except sqlite3.OperationalError:
-            if 'soft_time_budget' not in cov['truncation_reasons']:raise
+            if allow():raise
             front,back={},{}
         finally:
-            conn.set_progress_handler(None,0)
+            search_limits.restore_progress_handler(conn)
         if not same_scope():return answer('unavailable',reason='Local source changed; all results discarded.')
         locations={};grid=defaultdict(list);back_index={};firsts={}
         for sid in sorted(back):
@@ -220,12 +233,21 @@ def plan(conn,graph,origin_id,destination_id,depart,deadline=None,*,snap_screeni
                         gap=map_geometry.distance_m(a['lat'],a['lon'],b['lat'],b['lon'])
                         if gap>MAX_WALK_M:continue
                         cov['near_pairs']+=1
-                        possible=[l for f in first for l in _second(back_index[end],_timed(f)[1]+timedelta(seconds=300),f['trip_id'])]
-                        if not possible:continue
-                        cov['time_compatible_pairs']+=1
+                        # Even an unobstructed walk needs time in addition
+                        # to the wait floor. This lower bound only prunes
+                        # impossible pairs. Every survivor still needs proof.
+                        minimum = BUFFER_SECONDS + math.floor(max(0., gap - .51) / walking.WALK_MPS)
+                        if not any(_second(back_index[end], f["arrival"] + minimum, f["trip_id"])
+                                   for f in first):
+                            continue
                         rule=transfer_rule(conn,a,b)
                         if rule is None:continue
-                        earliest=min(_timed(l)[1] for l in possible)
+                        required = max(minimum, rule['explicit_min_seconds'])
+                        possible = [leg for f in first
+                                    for leg in _second(back_index[end], f["arrival"] + required, f['trip_id'])]
+                        if not possible:continue
+                        cov['time_compatible_pairs']+=1
+                        earliest=min(l["arrival"] for l in possible)
                         pairs.append((earliest,gap,sid,end,rule));pairs.sort(key=lambda p:p[:4])
                         if len(pairs)>MAX_PAIRS:pairs.pop();truncate('pair_shortlist_cap')
                     if halt:break
@@ -246,13 +268,15 @@ def plan(conn,graph,origin_id,destination_id,depart,deadline=None,*,snap_screeni
             if proof is not True:continue
             required=required_transfer_seconds(walk,rule)
             if type(required) is not int or required<=0:continue
-            for first in firsts[a_id]:
+            for candidate in firsts[a_id]:
                 if not allow():break
+                first = _public_leg(candidate)
                 first_proof=validate_leg(conn,first,origin_id,a_id,start)
                 if first_proof is None:continue
                 arrival=first_proof[1];ready=arrival+timedelta(seconds=required)
-                for second in _second(back_index[b_id],ready,first['trip_id']):
+                for candidate2 in _second(back_index[b_id],ready.timestamp(),first['trip_id']):
                     if not allow():break
+                    second = _public_leg(candidate2)
                     second_proof=validate_leg(conn,second,b_id,destination_id,ready)
                     if second_proof is None:continue
                     timing=transfer_timing(walk,rule,arrival,second_proof[0]);key=(_key(first),_key(second))

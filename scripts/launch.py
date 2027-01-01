@@ -148,7 +148,7 @@ def main(argv=None):
     for title,path,status,key in (('Bus schedule','index_dir','bus_schedule','index'),('Bus shapes','shape_dir','bus_shapes','shapes'),('Walking graph','walk_dir','walking_graph','walk')):
         print(f"{title}: {report[status]} ({report['selected_source'][key]}) - {report[path]}")
     print('Metro schedule: '+report['metro_schedule']+'; metro shapes: '+report['metro_shapes'])
-    print('Bus point journeys: '+('ready' if report['bus_point_ready'] else 'not ready')+'; mixed-mode point journeys: '+('ready' if report['point_journey_ready'] else 'not ready'))
+    print('Bus point journeys: '+('ready' if report['bus_point_ready'] else 'not ready')+'; mixed-mode point journeys: '+('indexes ready, verified interchange still required' if report['point_journey_ready'] else 'not ready'))
     print('Local structure/provenance checks only; no live feed or model request.')
     if not report['bus_ready']:
         if report['bus_schedule']=='busy':

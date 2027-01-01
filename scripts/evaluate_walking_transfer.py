@@ -53,8 +53,15 @@ def verify_journey(j,ids,bus,graph,depart,deadline):
     finish['straight_line_m']=round(metres(coords(start),coords(finish)));finish['walk']=walk
     graph_sha=graph.execute("SELECT value FROM metadata WHERE key='sha256'").fetchone()[0]
     proof=verify_candidate(finish,start,bus,graph,graph_sha)
-    assert walk['mapped_distance_m']+walk['origin_snap_m']+walk['destination_snap_m']<=600
-    mapped=math.ceil(walk['mapped_distance_m']/1.2);gap=math.ceil((walk['origin_snap_m']+walk['destination_snap_m']+1)/1.2);rule=explicit_rules(bus,b,c)
+    path = list(map(coords, walk['path']))
+    total = math.fsum(metres(a,b) for a,b in zip(path,path[1:]))
+    total += metres(coords(start),path[0]) + metres(path[-1],coords(finish))
+    assert total <= 600 + 1e-6
+    mapped = math.ceil(walk['mapped_distance_m']/1.2)
+    elapsed = math.ceil((total-1e-6)/1.2)
+    assert walk['graph_elapsed_seconds'] == elapsed
+    gap = max(math.ceil((walk['origin_snap_m']+walk['destination_snap_m']+1)/1.2), elapsed-mapped)
+    rule = explicit_rules(bus,b,c)
     assert tr['mapped_walk_seconds']==mapped and tr['assumed_gap_seconds']==gap and tr['buffer_seconds']==300 and tr['explicit_min_seconds']==rule
     minimum=max(mapped+gap+300,rule)
     assert tr['min_total_seconds']==minimum and tr['actual_connection_seconds']==connection>=minimum

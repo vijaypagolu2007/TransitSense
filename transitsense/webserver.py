@@ -5,9 +5,12 @@ import json
 import math
 import secrets
 import socket
+import select
 import time
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
+
+from . import search_limits
 
 
 MAX_JSON_BYTES = 64 * 1024
@@ -290,6 +293,14 @@ def make_server(index_dir, memory_db, port=8765, service=None):
             else:
                 self._error(404, "Not found.")
 
+        def _client_closed(self):
+            """Probe a fully consumed request without reading from the socket."""
+            try:
+                ready, _, _ = select.select([self.connection], [], [], 0)
+                return bool(ready) and not self.connection.recv(1, socket.MSG_PEEK)
+            except (OSError, ValueError):
+                return True
+
         def do_POST(self):
             if not self._check_origin_and_host():
                 return
@@ -302,7 +313,14 @@ def make_server(index_dir, memory_db, port=8765, service=None):
                 return
             payload = self._parse_json_body()
             if payload is not None:
-                self._call(lambda: service.dispatch(action, payload))
+                # Only an opt-in, read-only lookup can be cancelled by EOF.
+                # Raw clients may legitimately half-close their write side.
+                if (action in ("recommend", "nearby") and
+                        self.headers.get_all("X-TransitSense-Cancel-On-Close", []) == ["1"]):
+                    with search_limits.cancel_when(self._client_closed):
+                        self._call(lambda: service.dispatch(action, payload))
+                else:
+                    self._call(lambda: service.dispatch(action, payload))
 
         def do_OPTIONS(self):
             if self._check_origin_and_host():

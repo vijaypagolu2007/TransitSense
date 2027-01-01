@@ -49,7 +49,7 @@ class CommuteCLITests(unittest.TestCase):
 
     def test_source_version_without_network_or_memory(self):
         from transitsense import USER_AGENT, __version__
-        self.assertEqual(__version__, "1.0.2")
+        self.assertEqual(__version__, "1.0.3")
         self.assertEqual(USER_AGENT, "TransitSense-Hyderabad/" + __version__)
         result = subprocess.run([sys.executable, "-B", "-m", "transitsense",
                                  "--db", str(self.memory), "--version"],

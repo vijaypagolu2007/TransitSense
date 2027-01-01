@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 import math
 import unicodedata
 
-from . import routing
+from . import routing, shape_geometry
 
 MAX_ROWS = 12
 WINDOW_SECONDS = 3600
@@ -117,7 +117,9 @@ def _departures(conn, stop_id, depart_at, *, limit=MAX_ROWS, private=None):
             "window_end": routing._iso(horizon), "live_status": "not_evaluated",
             "timing_scope": "published_schedule_only", "note": NOTE,
             "feed_version": _public_label(metadata.get("feed_version")),
-            "source_attribution": "Local indexed TGSRTC GTFS schedule via the community-maintained India_GTFS dataset."}
+            "source_attribution": ("TGSRTC bus timetable via reclaim.city / India_GTFS."
+                                   if ("bus", metadata.get("sha256")) in shape_geometry._PINNED_ARCHIVES
+                                   else "Local indexed bus timetable (GTFS). Check the source and service date.")}
 
     # Use the indexed (stop_id,departure) window before reading full stop
     # sequences; otherwise a major terminal would load the entire day's
