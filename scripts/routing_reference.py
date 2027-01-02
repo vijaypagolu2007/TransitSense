@@ -244,9 +244,9 @@ class Reference:
                         continue
                     return c, dest, duration
 
-    def case(self, kind, i, places):
-        day = DAYS[i]
-        lo, hi = window = HOURS[(i+STRATA.index(kind)) % len(HOURS)]
+    def case(self, kind, i, places, *, day=None, window=None):
+        day = day or DAYS[i]
+        lo, hi = window = window or HOURS[(i+STRATA.index(kind)) % len(HOURS)]
         key = kind+"-"+str(i+1)
         collect = dict(id=key, kind=kind, split="holdout" if i == 3 else "dev",
                        window=[lo, hi], service_day=day)

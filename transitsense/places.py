@@ -7,14 +7,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import lru_cache
+from hashlib import sha256
 import json
 from pathlib import Path
+import re
 import unicodedata
 
 from .map_geometry import inside_bbox, valid_coords, distance_m
 from .live import BBOX
 
 DATA_PATH = Path(__file__).resolve().parent / "web" / "basemap" / "hyderabad.geojson"
+# Only this audited compact GeoJSON has the exact feature layout used below.
+_BUNDLED_DIGEST = "afb88ee4c46e6c76f6d55c638c4a278930d495a5afe8c7b87ea2953b54765d30"
 SOURCE_DATE = "2026-12-25"
 SOURCE = "OpenStreetMap"
 ATTRIBUTION = "© OpenStreetMap contributors"
@@ -228,21 +232,40 @@ def _priority(place: _Place):
             place.name.casefold(), place.lat, place.lon)
 
 
-@lru_cache(maxsize=2)
-def _read_catalog(path: Path, signature: tuple[int, int]) -> tuple[_Place, ...]:
-    # File size and mtime are part of the cache key, so missing/replaced data
-    # cannot silently return a stale set of previous results.
-    try:
-        with path.open(encoding="utf-8") as stream:
-            data = json.load(stream)
-    except (OSError, UnicodeError, ValueError, RecursionError) as exc:
-        raise PlaceDataUnavailable("Bundled named-place data is unavailable.") from exc
+def _place_features(raw: bytes):
+    """Skip unrelated road, rail and unnamed geometry on a cold lookup."""
+    text = raw.decode("utf-8")
+    if sha256(raw).hexdigest() == _BUNDLED_DIGEST:
+        # The pinned map has properties before geometry. Decode properties
+        # with the standard JSON decoder, then only eligible whole features.
+        # All names, classes, points, polygons and holes still pass through
+        # _feature_place. Any other input uses the full validator below.
+        decoder = json.JSONDecoder()
+        prefix = '{"type":"Feature","properties":'
+        for match in re.finditer(re.escape(prefix), text):
+            props, _ = decoder.raw_decode(text, match.end())
+            kind = props.get("kind")
+            if props.get("name") and (kind == "place" or kind in AREA_CLASSES):
+                yield decoder.raw_decode(text, match.start())[0]
+        return
+    data = json.loads(text)
     if not isinstance(data, dict) or data.get("type") != "FeatureCollection":
         raise PlaceDataUnavailable("Bundled named-place data is invalid.")
     features = data.get("features")
     if not isinstance(features, list) or not 1 <= len(features) <= MAX_FEATURES:
         raise PlaceDataUnavailable("Bundled named-place data is invalid.")
-    places = [p for feature in features if (p := _feature_place(feature)) is not None]
+    yield from features
+
+
+@lru_cache(maxsize=2)
+def _read_catalog(path: Path, signature: tuple[int, int]) -> tuple[_Place, ...]:
+    # File size and mtime are part of the cache key, so missing/replaced data
+    # cannot silently return a stale set of previous results.
+    try:
+        features = _place_features(path.read_bytes())
+        places = [p for feature in features if (p := _feature_place(feature)) is not None]
+    except (OSError, UnicodeError, ValueError, RecursionError) as exc:
+        raise PlaceDataUnavailable("Bundled named-place data is unavailable.") from exc
     if not places:
         raise PlaceDataUnavailable("Bundled named-place data contains no supported features.")
     # Nearby duplicate names are often an OSM point and an area describing

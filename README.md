@@ -1,8 +1,8 @@
-# TransitSense Hyderabad · v1.0.3 candidate
+# TransitSense Hyderabad · v1.0.4 candidate
 
 TransitSense compares scheduled bus journeys and mapped walks in Hyderabad for a departure time and an optional arrival deadline. Metro requires a separate timetable and was unavailable for this review. You can check a stop board, inspect a mapped walk between buses, and revisit a saved commute. A local Python service runs the planner and opens its data to a browser on the same computer.
 
-**New in v1.0.3** · Automatic keeps the selected platform in crowded stop clusters, checks timetable connections when prioritizing nearby stops and compares walking time consistently. **Cancel search** stops a pending Automatic or nearby-stop lookup. A busy or missing optional index can leave timetable and stop information available without a drawn route.
+**New in v1.0.4** · In dense areas, Automatic uses the requested date and departure time to prioritize plausible connections. It preserves an eligible selected platform when the nearby scan overflows. With the bus schedule alone, it checks the first verified stop pair before trying extra walks. A late result now explains when an unchecked alternative could meet the deadline. A partial search can still miss a faster or feasible journey.
 
 The source includes a street map. To run the planner, build a local bus timetable index from separately acquired data. Mapped walks require a local walking graph. No Gemini key is required. This single-user prototype has no verified real-world arrival accuracy or public hosting assessment.
 
@@ -46,7 +46,7 @@ python -B -m scripts.verify_release
 python -B -m scripts.audit_release
 ```
 
-The [v1.0.3 evaluation](RELEASE.md#local-routing-evaluation) uses independently checked schedule and mapped-path examples. The sample is bounded and metro was unavailable. No actual bus arrivals or rider outcomes were measured. The [v1.0.2 browser checks](RELEASE.md#real-index-validation) remain documented separately.
+The [v1.0.4 evaluation](docs/validation_report.md) compares 20 fixed requests with the previous release. See the [Windows validation protocol](docs/validation_protocol.md) for reproduction, live-data limits and the [blank commuter observation form](docs/commuter_observation_template.md). Metro was unavailable and no passenger arrivals were observed. Earlier [v1.0.3 results](RELEASE.md#local-routing-evaluation) and [v1.0.2 browser checks](RELEASE.md#real-index-validation) remain available.
 
 ## Further reading
 

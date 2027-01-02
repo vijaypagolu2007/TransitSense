@@ -207,6 +207,26 @@ def _frequencies(conn, trip_ids):
     return frequencies
 
 
+def _frequency_window(base, offset, start, end, headway, exact, ready, horizon):
+    """Return a usable boarding interval in the same time frame as ready."""
+    if not all(isinstance(v, int) for v in (start, end, headway)) or (
+            headway <= 0 or start >= end or exact not in (None, 0, 1)):
+        return None
+    lower, upper = base + start + offset, base + end + offset
+    if exact == 1:
+        n = max(0, (ready - lower + headway - 1) // headway)
+        departure = lower + n * headway
+        if departure < upper and departure <= horizon:
+            return departure, departure
+    else:
+        earliest = max(ready, lower)
+        latest = earliest + headway
+        # End is exclusive. Require enough service for a full headway.
+        if earliest < upper and latest <= upper and latest <= horizon:
+            return earliest, latest
+    return None
+
+
 def _next_boarding(trip, board, approximate, ready, horizon, active, times, frequencies):
     """Find the earliest boarding by conservative upper-bound time.
 
@@ -232,26 +252,14 @@ def _next_boarding(trip, board, approximate, ready, horizon, active, times, freq
         if offset < 0:
             continue
         for start, end, headway, exact in frequencies[trip.trip_id]:
-            if not all(isinstance(v, int) for v in (start, end, headway)) or (
-                    headway <= 0 or start >= end or exact not in (None, 0, 1)):
-                continue  # A malformed frequency is not treated as a fixed schedule.
-            lower = base + start + offset
-            upper = base + end + offset
+            window = _frequency_window(base, offset, start, end, headway, exact, ready, horizon)
+            if window is None:
+                continue  # Never use a malformed frequency as a fixed schedule.
+            basis = "frequency_estimated"
             if exact == 1:
-                n = max(0, (ready - lower + headway - 1) // headway)
-                departure = lower + n * headway
-                if departure < upper and departure <= horizon:
-                    shift = departure - board_time
-                    basis = "schedule_approximate" if approximate else "frequency_exact"
-                    candidates.append(Boarding(shift, shift, basis, service_date))
-            else:
-                earliest = max(ready, lower)
-                latest = earliest + headway
-                # End is exclusive; lack of a remaining full headway is
-                # insufficient evidence for a best-effort connection.
-                if earliest < upper and latest <= upper and latest <= horizon:
-                    candidates.append(Boarding(earliest - board_time, latest - board_time,
-                                                "frequency_estimated", service_date))
+                basis = "schedule_approximate" if approximate else "frequency_exact"
+            lo, hi = window
+            candidates.append(Boarding(lo - board_time, hi - board_time, basis, service_date))
     if not candidates:
         return None
     return min(candidates, key=lambda b: (b.shift_hi, b.shift_lo, b.basis))
@@ -394,11 +402,19 @@ def _early_trips(conn, origin, destination, trips, active, ready, cutoff, change
     only for singleton exact stops on a fixed timetable in a read snapshot.
     """
     keep = set()
-    endpoints = [(origin, "departure")]
+    select = "SELECT trip_id,{} FROM stop_times WHERE stop_id=?"
     if changes:
-        endpoints.append((destination, "arrival"))
-    for stop, field in endpoints:
-        rows = conn.execute(f"SELECT trip_id,{field} FROM stop_times WHERE stop_id=?", (stop,))
+        queries = [(select.format("departure"), (origin,)), (select.format("arrival"), (destination,))]
+    else:
+        # At a busy origin most departures may never serve this destination.
+        # Read all occurrences of the already-qualified direct trips, in
+        # bounded groups. Keep both endpoint scans for a possible change.
+        queries = ((select.format("departure") + f" AND trip_id IN ({_marks(group)})", [origin, *group])
+                   for group in _chunks(trips))
+    for statement, params in queries:
+        if search_limits.stopped():
+            break
+        rows = conn.execute(statement, params)
         for i, (key, seconds) in enumerate(rows):
             if i % 256 == 0 and search_limits.stopped():
                 break

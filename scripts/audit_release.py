@@ -51,17 +51,29 @@ ROOT_FILES = {
     "RELEASE.md",
     "THIRD_PARTY_NOTICES.md",
 }
+OBSERVATION_TEMPLATE = "docs/commuter_observation_template.md"
+BLANK_TEMPLATE_SHA256 = "3e463d31e29c303c6b3bb5d3e664be255a144f1ecf84940dd49d5c6b3336b549"
+VALIDATION_DOCS = {OBSERVATION_TEMPLATE, "docs/validation_protocol.md", "docs/validation_report.md"}
 SOURCE_DIRS = {"scripts", "tests", "transitsense"}
-DIRECTORIES = SOURCE_DIRS | {"transitsense/web", BASEMAP.rstrip("/"), VENDOR.rstrip("/")}
+DIRECTORIES = SOURCE_DIRS | {"docs", "transitsense/web", BASEMAP.rstrip("/"), VENDOR.rstrip("/")}
 WEB = {
     "transitsense/web/" + name for name in ("index.html", "app.js", "style.css", "map.js", "map.css")
 }
 REQUIRED = (
     ROOT_FILES
+    | VALIDATION_DOCS
     | WEB
     | set(PINNED)
     | {
         "scripts/audit_release.py",
+        "scripts/check_commute_gtfs.py",
+        "scripts/check_commute_recovery.py",
+        "scripts/check_routing_differential.py",
+        "scripts/commute_reference.py",
+        "scripts/validate_commutes.py",
+        "scripts/benchmark_routing.py",
+        "scripts/routing_reference.py",
+        "tests/test_commute_validation.py",
         "scripts/verify_release.py",
         "scripts/launch.py",
         "transitsense/__init__.py",
@@ -141,6 +153,8 @@ def safe_name(name):
 
 
 def allowed_name(name):
+    if name in VALIDATION_DOCS:
+        return True
     if name in PINNED or name in ROOT_FILES or name in WEB or name == "scripts/ui_harness.js":
         return True
     parts = name.split("/")
@@ -264,6 +278,8 @@ def text_audit(name, data):
         _fail("Non-text source file: " + name)
     if "\0" in text:
         _fail("Binary or null-containing source file: " + name)
+    if name == OBSERVATION_TEMPLATE and sha256(data.replace(b"\r\n", b"\n")).hexdigest() != BLANK_TEMPLATE_SHA256:
+        _fail("Only the reviewed blank commuter observation template may be distributed.")
     if any(p.search(text) for p in SECRET_PATTERNS):
         _fail("Potential credential or machine-specific path in " + name)
     if any((match[1] or match[2]) not in DUMMY_KEYS for match in KEY_LITERAL.finditer(text)):

@@ -11,6 +11,9 @@ SETUP.md
 START.cmd
 THIRD_PARTY_NOTICES.md
 TREE.txt
+docs/commuter_observation_template.md
+docs/validation_protocol.md
+docs/validation_report.md
 interchanges.example.json
 scripts/audit_live_identity.py
 scripts/audit_release.py
@@ -19,6 +22,10 @@ scripts/benchmark_routing.py
 scripts/build_offline_basemap.py
 scripts/build_shape_index.py
 scripts/build_walk_index.py
+scripts/check_commute_gtfs.py
+scripts/check_commute_recovery.py
+scripts/check_routing_differential.py
+scripts/commute_reference.py
 scripts/compact_offline_basemap.py
 scripts/doctor.py
 scripts/evaluate_access_screening.py
@@ -53,6 +60,7 @@ scripts/routing_reference.py
 scripts/setup_pinned.py
 scripts/ui_fixture.py
 scripts/ui_harness.js
+scripts/validate_commutes.py
 scripts/verify_101_browser.py
 scripts/verify_agent_model.py
 scripts/verify_browser.py
@@ -99,6 +107,7 @@ tests/test_candidate_geometry.py
 tests/test_candidate_http.py
 tests/test_candidate_live.py
 tests/test_cli_v03.py
+tests/test_commute_validation.py
 tests/test_commutes.py
 tests/test_console.py
 tests/test_decisions.py
