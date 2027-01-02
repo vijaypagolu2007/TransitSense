@@ -1,4 +1,6 @@
-# Windows setup for TransitSense Hyderabad v1.0.3
+# Windows setup for TransitSense Hyderabad v1.0.4
+
+For the offline review using existing read-only data, follow the [validation protocol](docs/validation_protocol.md). No downloads or provider keys are needed for those checks.
 
 Use **Command Prompt** in the project root, where `START.cmd`, `scripts` and `transitsense` sit together. Keep the working copy in a private folder that you can write to. Run [source checks](README.md#verify-a-clean-source-copy) on the clean copy before creating indexes, environments or memory.
 

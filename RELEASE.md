@@ -1,3 +1,19 @@
+# TransitSense Hyderabad 1.0.4 · offline review candidate
+
+Based on the v1.0.3 release (`d011e2d`). The [source inventory](TREE.txt) contains 303 files. This candidate keeps the local data and privacy boundary, app appearance, saved-data format and runtime dependencies. No release or deployment is implied.
+
+## Proposed 1.0.4 notes
+
+- Check the first verified bus pair before optional walking alternatives can use up the shared deadline. Count both access and egress time. Check an allowed change at one platform early when the two selected stops have no direct option.
+- Preserve selected eligible stops in a crowded scan, and consider service dates, departure times and headway windows when ordering nearby candidates.
+- Keep earlier checked options visible when a search stops. Explain when unchecked service may meet a missed deadline.
+- Reduce unrelated platform reads and skip unrelated street geometry on the first search of the verified bundled map.
+- Add an offline comparison with source GTFS and directed pedestrian evidence, a generated schedule differential, failure and recovery checks, and a blank commuter observation template.
+
+Both final comparisons against the previous release found a verified option on 19 deliberately feasible requests and correctly explained the one unsupported origin. **Every search was partial.** Median dispatch time fell in both runs. P95 rose in one and fell in the other. Metro was unavailable. Arrival accuracy, crowding, accessibility and live service remain unmeasured.
+
+The [evaluation report](docs/validation_report.md) includes the earlier misses and unresolved limits. Follow the [Windows protocol](docs/validation_protocol.md) to reproduce the comparison using separately authorized local data. Do not package the review folder, local schedules or geometry indexes, trip records, raw archives, screenshots or observations. See the [blank sheet](docs/commuter_observation_template.md) and [third-party notices](THIRD_PARTY_NOTICES.md). Live collection and independent commuter observation are separate approval decisions.
+
 # TransitSense Hyderabad 1.0.3 · source review candidate
 
 Based on v1.0.2 (`073d856`). The [source inventory](TREE.txt) has 294 files. Runtime dependencies, saved journey formats, map defaults and licence boundaries are unchanged. No local timetable, shape or walking index, private configuration, browser capture or generated benchmark output is included.

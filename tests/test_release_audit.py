@@ -31,17 +31,34 @@ class ReleaseAuditTests(unittest.TestCase):
             ".review/test.py",
             ".transitsense/saved.json",
             "candidate-evidence/results.txt",
+            "docs/observations.csv",
+            "docs/private.md",
+            "docs/validation_report.json",
+            "docs/commuter_observation_template.py",
+            "docs/archive/validation_protocol.md",
         ):
             self.assertFalse(a.allowed_name(name), name)
         for name in (
             ".gitignore",
             "START.cmd",
             "scripts/verify_release.py",
+            "docs/commuter_observation_template.md",
+            "docs/validation_protocol.md",
+            "docs/validation_report.md",
             "tests/test_stop_board.py",
             "transitsense/web/basemap/SOURCE.json",
             "transitsense/web/basemap/hyderabad.geojson",
         ):
             self.assertTrue(a.allowed_name(name), name)
+
+    def test_require_the_reviewed_blank_observation_template(self):
+        name = a.OBSERVATION_TEMPLATE
+        blank = (a.ROOT / name).read_bytes().replace(b"\r\n", b"\n")
+        self.assertTrue(a.VALIDATION_DOCS.issubset(a.REQUIRED))
+        self.assertTrue(a.text_audit(name, blank.replace(b"\n", b"\r\n")))
+        for edit in (b"", blank + b"attempt-1", blank.replace(b"attempt_code", b"attempt-1")):
+            with self.assertRaisesRegex(a.AuditError, "blank commuter"):
+                a.text_audit(name, edit)
 
     def test_unsafe_paths_including_windows_aliases(self):
         for name in (
@@ -176,7 +193,8 @@ class ReleaseAuditTests(unittest.TestCase):
 
     def test_launcher_and_invalid_python_refused_without_executing_code(self):
         files = dict.fromkeys(a.REQUIRED, b"")
-        for name in (*a.PINNED, "THIRD_PARTY_NOTICES.md", "START.cmd", "interchanges.example.json", "LICENSE"):
+        for name in (*a.PINNED, a.OBSERVATION_TEMPLATE, "THIRD_PARTY_NOTICES.md",
+                     "START.cmd", "interchanges.example.json", "LICENSE"):
             files[name] = (a.ROOT / name).read_bytes()
         files["TREE.txt"] = "\n".join(files).encode()
         files["transitsense/console.py"] = b"raise RuntimeError('must never execute')"

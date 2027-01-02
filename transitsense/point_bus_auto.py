@@ -159,12 +159,16 @@ def _shortlist(conn, point, direction, budget, snap_screening=False, *, include_
            'SELECT 1 FROM stop_times a JOIN trips t ON t.trip_id=a.trip_id '
            'JOIN routes r ON r.route_id=t.route_id WHERE a.stop_id=s.stop_id AND '
            + ('' if include_headways else 'NOT EXISTS(SELECT 1 FROM frequencies f WHERE f.trip_id=t.trip_id) AND ') + gate +
-           ') ORDER BY s.stop_id LIMIT ?')
-    rows = conn.execute(sql, (point['lat']-dy, point['lat']+dy, point['lon']-dx,
-                              point['lon']+dx, MAX_SQL_STOPS+1)).fetchall()
+           ')')
+    bounds = (point['lat']-dy, point['lat']+dy, point['lon']-dx, point['lon']+dx)
+    rows = conn.execute(sql + ' ORDER BY s.stop_id LIMIT ?', (*bounds, MAX_SQL_STOPS+1)).fetchall()
     if len(rows) > MAX_SQL_STOPS:
         budget.truncate(direction+'_sql_cap')
-        return []
+        # An arbitrary prefix cannot stand in for the nearest stops. The
+        # selected platform is independently identifiable by primary key.
+        if not preferred or not budget.allow():
+            return []
+        rows = conn.execute(sql + ' AND s.stop_id=? LIMIT 1', (*bounds, preferred)).fetchall()
     ranked = []
     for sid, lat, lon in rows:
         if not map_geometry.inside_bbox(lat, lon):

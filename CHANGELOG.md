@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.4 · Offline commuter validation (proposed)
+
+- Prefer plausible dated departures in a dense shortlist, including calendar exceptions, overnight service and usable headway windows. Preserve strict walk and stop evidence.
+- Preserve eligible exact platforms across a crowded SQL search. Check the first verified bus pair before optional walks, including journeys with pins. If selected stops have no direct option, check an allowed same-stop change early. Disclose an incomplete search when only late options were checked.
+- Reduce unrelated timetable reads at busy stops and skip unrelated geometry during the first place lookup on the audited bundled map.
+- Add a repeatable 20-request comparison, source GTFS and directed walking checks, synthetic schedule differential, recovery controls and a blank commuter observation form. Live collection and field observations remain pending approval.
+
 ## 1.0.3 · Routing reliability (proposed)
 
 - Preserve chosen platform identities and compare access, transfer and egress times consistently, including unverified endpoint allowances.
